@@ -14,7 +14,7 @@ extensions.configure<ApplicationExtension> {
 	compileSdk = 35
 
 	defaultConfig {
-		applicationId = "su.xash.engine"
+		applicationId = "com.hloe.mod"
 		versionName = "0.21-" + getGitHash()
 		versionCode = getBuildNum()
 		minSdk = 21
@@ -98,7 +98,6 @@ extensions.configure<ApplicationExtension> {
 			isMinifyEnabled = false
 			isShrinkResources = false
 			isDebuggable = true
-			applicationIdSuffix = ".test"
 			proguardFiles(
 				getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
 			)
