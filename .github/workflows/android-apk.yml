@@ -10,16 +10,15 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository with submodules
+      - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
-      - name: Download SDL2 into 3rdparty
+      - name: Download SDL2 and extras
         run: |
           git submodule update --init --recursive
           rm -rf 3rdparty/SDL
-          git clone --depth 1 --branch SDL2 https://github.com 3rdparty/SDL
+          REPO="libsdl-org/SDL.git" && git clone --depth 1 --branch SDL2 "https://github.com" 3rdparty/SDL
+          mkdir -p 3rdparty/extras/xash-extras
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
