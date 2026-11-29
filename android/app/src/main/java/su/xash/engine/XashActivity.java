@@ -216,11 +216,11 @@ public class XashActivity extends SDLActivity {
 		nativeSetenv("XASH3D_GAME", gamedir);
 
 		String gamelibdir = getIntent().getStringExtra("gamelibdir");
-		if (gamelibdir != null) nativeSetenv("XASH3D_GAMELIBDIR", gamelibdir);
+		if (gamelibdir == null) gamelibdir = getApplicationInfo().nativeLibraryDir;
+		nativeSetenv("XASH3D_GAMELIBDIR", gamelibdir);
 
 		String rodir = System.getenv("XASH3D_RODIR");
 		if (rodir == null) {
-			// FIXME: we are using rodir as a supplier for downloaded game libraries
 			rodir = getFilesDir().getAbsolutePath() + "/gamelibs";
 			nativeSetenv("XASH3D_RODIR", rodir);
 		}
@@ -229,10 +229,17 @@ public class XashActivity extends SDLActivity {
 		String pakfile = getIntent().getStringExtra("pakfile");
 		if (pakfile != null) nativeSetenv("XASH3D_EXTRAS_PAK2", pakfile);
 
-		// Not started from the library, use the location from settings
 		String basedir = getIntent().getStringExtra("basedir");
 		if (basedir == null) {
-			basedir = Prefs.getGamePath(this).getAbsolutePath();
+			File sdModDir = new File("/storage/0123-4567/Android/data/su.xash.engine.test/files");
+			File intModDir = new File("/storage/emulated/0/xash");
+			if (sdModDir.exists()) {
+				basedir = sdModDir.getAbsolutePath();
+			} else if (intModDir.exists()) {
+				basedir = intModDir.getAbsolutePath();
+			} else {
+				basedir = Prefs.getGamePath(this).getAbsolutePath();
+			}
 		}
 		nativeSetenv("XASH3D_BASEDIR", basedir);
 
