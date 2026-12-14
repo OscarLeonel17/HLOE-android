@@ -4,15 +4,21 @@ import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.AssetManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.os.storage.StorageManager;
+import android.os.storage.StorageVolume;
+import android.provider.Settings;
 import android.provider.Settings.Secure;
 import android.util.Log;
+import android.view.DisplayCutout;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
-import android.view.DisplayCutout;
 import android.view.WindowManager;
+import android.widget.Toast;
 
 import org.libsdl.app.SDLActivity;
 
@@ -21,6 +27,7 @@ import su.xash.engine.util.Prefs;
 import su.xash.engine.util.SoftKeyboardPan;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -33,16 +40,15 @@ public class XashActivity extends SDLActivity {
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
-
 		setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-			//getWindow().addFlags(WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES);
-			getWindow().getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+			getWindow().getAttributes().layoutInDisplayCutoutMode =
+				WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
 		}
 
 		SoftKeyboardPan.assistActivity(this);
 
-		// mSurface is null if SDL failed to start and shows its error dialog
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && mSurface != null) {
 			mSurface.setOnApplyWindowInsetsListener((view, insets) -> {
 				updateWindowInsets(view, insets);
@@ -52,9 +58,20 @@ public class XashActivity extends SDLActivity {
 				updateWindowInsets(view, view.getRootWindowInsets()));
 			mSurface.requestApplyInsets();
 		}
+
+		// En Android 11+ pide permiso de acceso a todos los archivos la primera vez para poder leer la SD
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+			try {
+				Toast.makeText(this, "Activa el permiso de archivos para leer tu SD y vuelve a abrir", Toast.LENGTH_LONG).show();
+				Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+				intent.setData(Uri.parse("package:" + getPackageName()));
+				startActivity(intent);
+			} catch (Exception e) {
+				Log.w(TAG, "No se pudo abrir ajustes de almacenamiento", e);
+			}
+		}
 	}
 
-	// JNI reads a snapshot; all View access stays on Android's UI thread.
 	private float[] getWindowInsets() {
 		return mWindowInsets;
 	}
@@ -62,11 +79,9 @@ public class XashActivity extends SDLActivity {
 	private void updateWindowInsets(View surface, WindowInsets insets) {
 		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P)
 			return;
-
 		if (insets == null || surface.getWidth() <= 0 || surface.getHeight() <= 0)
 			return;
 
-		// Only the display cutout: system bars are hidden in immersive mode and reporting them while they're swiped in would shift the whole layout.
 		int left = 0, top = 0, right = 0, bottom = 0;
 		DisplayCutout cutout = insets.getDisplayCutout();
 		if (cutout != null) {
@@ -75,6 +90,7 @@ public class XashActivity extends SDLActivity {
 			right = cutout.getSafeInsetRight();
 			bottom = cutout.getSafeInsetBottom();
 		}
+
 		float width = surface.getWidth(), height = surface.getHeight();
 		mWindowInsets = new float[] { left / width, top / height, right / width, bottom / height };
 	}
@@ -82,11 +98,6 @@ public class XashActivity extends SDLActivity {
 	@Override
 	public void onDestroy() {
 		super.onDestroy();
-
-		// Now that we don't exit from native code, we need to exit here, resetting
-		// application state (actually global variables that we don't cleanup on exit)
-		//
-		// When the issue with global variables will be resolved, remove that exit() call
 		System.exit(0);
 	}
 
@@ -114,13 +125,11 @@ public class XashActivity extends SDLActivity {
 		if (mPackageName != null) {
 			return mPackageName;
 		}
-
 		return super.getCallingPackage();
 	}
 
 	private AssetManager getAssets(boolean isEngine) {
 		AssetManager am = null;
-
 		if (isEngine) {
 			am = getAssets();
 		} else {
@@ -131,19 +140,16 @@ public class XashActivity extends SDLActivity {
 				e.printStackTrace();
 			}
 		}
-
 		return am;
 	}
 
 	private String[] getAssetsList(boolean isEngine, String path) {
 		AssetManager am = getAssets(isEngine);
-
 		try {
 			return am.list(path);
 		} catch (Exception e) {
 			e.printStackTrace();
 		}
-
 		return new String[]{};
 	}
 
@@ -169,26 +175,22 @@ public class XashActivity extends SDLActivity {
 			sb.append("  ").append(key).append(" = ").append(value).append('\n');
 	}
 
-	// record intent info, so that it could be consumed later for crash reporting
 	private void recordLaunchInfo() {
-		// do not overwrite current launch info with pending crash log, shouldn't happen but might
 		File pendingCrash = new File(getFilesDir(), "crashes/" + CrashReports.STACKTRACE_NAME);
 		if (pendingCrash.exists() && pendingCrash.length() > 0)
 			return;
 
-		// write Android version, fingerprint, supported abis, etc
 		CrashReports.writeSystemInfo(this);
 
-		// now create intent info and pass it to crash reporting
 		Intent intent = getIntent();
 		if (intent == null)
 			return;
+
 		StringBuilder sb = new StringBuilder();
 		sb.append("Action: ").append(intent.getAction()).append('\n');
 		sb.append("Data: ").append(intent.getDataString()).append('\n');
 		sb.append("Calling package: ").append(getCallingPackage()).append('\n');
 		sb.append("Extras:\n");
-		// only write intent extras that we care about
 		appendStringExtra(sb, intent, "gamedir");
 		appendStringExtra(sb, intent, "gamelibdir");
 		appendStringExtra(sb, intent, "pakfile");
@@ -199,10 +201,69 @@ public class XashActivity extends SDLActivity {
 		String[] env = intent.getStringArrayExtra("env");
 		if (env != null)
 			sb.append("  env = ").append(Arrays.toString(env)).append('\n');
+
 		CrashReports.writeIntentInfo(this, sb.toString());
 	}
 
-	// TODO: REMOVE LATER, temporary launchers support?
+	private List<File> getStorageRoots() {
+		List<File> roots = new ArrayList<>();
+
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+			StorageManager sm = getSystemService(StorageManager.class);
+			if (sm != null) {
+				for (StorageVolume vol : sm.getStorageVolumes()) {
+					File dir = vol.getDirectory();
+					if (dir != null && dir.isDirectory()) {
+						roots.add(dir);
+					}
+				}
+			}
+		}
+
+		File[] extDirs = getExternalFilesDirs(null);
+		if (extDirs != null) {
+			for (File ext : extDirs) {
+				if (ext == null) continue;
+				String path = ext.getAbsolutePath();
+				int idx = path.indexOf("/Android/data/");
+				if (idx > 0) {
+					File root = new File(path.substring(0, idx));
+					if (root.isDirectory() && !roots.contains(root)) {
+						roots.add(root);
+					}
+				}
+			}
+		}
+
+		File primary = Environment.getExternalStorageDirectory();
+		if (primary != null && primary.isDirectory() && !roots.contains(primary)) {
+			roots.add(primary);
+		}
+		return roots;
+	}
+
+	private String findGameBaseDir(String gamedir) {
+		String[] subFolders = new String[] {
+			"xash",
+			"HLOE",
+			"Android/data/" + getPackageName() + "/files",
+			"Android/data/su.xash.engine.test/files",
+			"Android/data/su.xash.engine/files"
+		};
+
+		for (File root : getStorageRoots()) {
+			for (String sub : subFolders) {
+				File candidate = new File(root, sub);
+				if (new File(candidate, "valve").isDirectory() || new File(candidate, gamedir).isDirectory()) {
+					Log.i(TAG, "BaseDir encontrado automaticamente: " + candidate.getAbsolutePath());
+					return candidate.getAbsolutePath();
+				}
+			}
+		}
+
+		return Prefs.getGamePath(this).getAbsolutePath();
+	}
+
 	@Override
 	protected String[] getArguments() {
 		File crashDir = new File(getFilesDir(), "crashes");
@@ -231,15 +292,7 @@ public class XashActivity extends SDLActivity {
 
 		String basedir = getIntent().getStringExtra("basedir");
 		if (basedir == null) {
-			File sdModDir = new File("/storage/0123-4567/Android/data/su.xash.engine.test/files");
-			File intModDir = new File("/storage/emulated/0/xash");
-			if (sdModDir.exists()) {
-				basedir = sdModDir.getAbsolutePath();
-			} else if (intModDir.exists()) {
-				basedir = intModDir.getAbsolutePath();
-			} else {
-				basedir = Prefs.getGamePath(this).getAbsolutePath();
-			}
+			basedir = findGameBaseDir(gamedir);
 		}
 		nativeSetenv("XASH3D_BASEDIR", basedir);
 
@@ -254,7 +307,6 @@ public class XashActivity extends SDLActivity {
 
 		String argv = getIntent().getStringExtra("argv");
 		if (argv == null) argv = "-console -log";
-
 		return argv.split(" ");
 	}
 }
