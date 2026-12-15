@@ -34,6 +34,7 @@
 "uniform PREC vec4 uColor;\n"
 "uniform PREC vec4 uFlashlight;\n"
 "uniform PREC vec4 uPostFX;\n"
+"uniform HPREC vec4 uBloom;\n"
 "#if ATTR_COLOR\n"
 "in PREC vec4 vColor;\n"
 "#endif\n"
