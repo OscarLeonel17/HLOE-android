@@ -300,6 +300,19 @@ public class XashActivity extends SDLActivity {
 		return roots;
 	}
 
+	private boolean hasDirGameFiles(File dir) {
+		if (dir == null || !dir.isDirectory()) return false;
+		return new File(dir, "liblist.gam").isFile()
+			|| new File(dir, "pak0.pak").isFile()
+			|| new File(dir, "halflife.wad").isFile()
+			|| new File(dir, "cached.wad").isFile();
+	}
+
+	private boolean hasGameFiles(File candidate, String gamedir) {
+		return hasDirGameFiles(new File(candidate, "valve"))
+			|| hasDirGameFiles(new File(candidate, gamedir));
+	}
+
 	private File findGameBaseDir(String gamedir) {
 		String[] subFolders = new String[] {
 			"Android/data/su.xash.engine.test/files/xash",
@@ -315,7 +328,7 @@ public class XashActivity extends SDLActivity {
 		for (File root : getStorageRoots()) {
 			for (String sub : subFolders) {
 				File candidate = new File(root, sub);
-				if (new File(candidate, "valve").isDirectory() || new File(candidate, gamedir).isDirectory()) {
+				if (hasGameFiles(candidate, gamedir)) {
 					Log.i(TAG, "Juego encontrado en: " + candidate.getAbsolutePath());
 					return candidate;
 				}
@@ -324,7 +337,6 @@ public class XashActivity extends SDLActivity {
 
 		return null;
 	}
-
 	private boolean canWriteDir(File dir) {
 		if (dir == null || !dir.isDirectory()) return false;
 		File probe = null;
