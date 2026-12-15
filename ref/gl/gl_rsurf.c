@@ -586,6 +586,8 @@ static void R_AddDynamicLights( const msurface_t *surf, float sample_size, int s
 		else sample_frac = LM_SAMPLE_SIZE;
 	}
 
+	float dlight_scale = GL_HLOE_DlightScale();
+
 	for( int lnum = 0; lnum < MAX_DLIGHTS; lnum++ )
 	{
 		vec3_t impact, origin_l;
@@ -652,10 +654,10 @@ static void R_AddDynamicLights( const msurface_t *surf, float sample_size, int s
 				if( dist < minlight )
 				{
 					uint *bl = &r_blocklights[(s + (t * smax)) * 3];
-
-					bl[0] += ((int)((rad - dist) * 256) * dl->color.r ) / 256;
-					bl[1] += ((int)((rad - dist) * 256) * dl->color.g ) / 256;
-					bl[2] += ((int)((rad - dist) * 256) * dl->color.b ) / 256;
+					float add = ( rad - dist ) * dlight_scale;
+					bl[0] += ((int)(add * 256.0f) * dl->color.r ) / 256;
+					bl[1] += ((int)(add * 256.0f) * dl->color.g ) / 256;
+					bl[2] += ((int)(add * 256.0f) * dl->color.b ) / 256;
 				}
 			}
 		}
