@@ -837,10 +837,16 @@ static void R_DrawEntitiesOnList( void )
 			R_DrawBrushModel( RI.currententity );
 			break;
 		case mod_alias:
+			if( tr.hloe_flashlight_active )
+				GL2_SetFlashlightMode( 1, 1.0f );
 			R_DrawAliasModel( RI.currententity );
+			GL2_SetFlashlightMode( 0, 0.0f );
 			break;
 		case mod_studio:
+			if( tr.hloe_flashlight_active )
+				GL2_SetFlashlightMode( 1, 1.0f );
 			R_DrawStudioModel( RI.currententity );
+			GL2_SetFlashlightMode( 0, 0.0f );
 			break;
 		default:
 			break;
@@ -920,10 +926,16 @@ static void R_DrawEntitiesOnList( void )
 			R_DrawBrushModel( RI.currententity );
 			break;
 		case mod_alias:
+			if( tr.hloe_flashlight_active && RI.currententity->curstate.rendermode != kRenderTransAdd && RI.currententity->curstate.rendermode != kRenderGlow )
+				GL2_SetFlashlightMode( 1, 1.0f );
 			R_DrawAliasModel( RI.currententity );
+			GL2_SetFlashlightMode( 0, 0.0f );
 			break;
 		case mod_studio:
+			if( tr.hloe_flashlight_active && RI.currententity->curstate.rendermode != kRenderTransAdd && RI.currententity->curstate.rendermode != kRenderGlow )
+				GL2_SetFlashlightMode( 1, 1.0f );
 			R_DrawStudioModel( RI.currententity );
+			GL2_SetFlashlightMode( 0, 0.0f );
 			break;
 		case mod_sprite:
 			R_DrawSpriteModel( RI.currententity );
@@ -981,6 +993,8 @@ void R_RenderScene( void )
 	// begin a new frame
 	tr.framecount++;
 
+	GL_HLOE_BeginScene();
+
 	tr.dlightframecount = R_PushDlights( WORLDMODEL, tr.framecount );
 
 	R_SetupFrustum();
@@ -1002,6 +1016,8 @@ void R_RenderScene( void )
 	R_DrawEntitiesOnList();
 
 	R_DrawWaterSurfaces();
+
+	GL_HLOE_EndScene();
 }
 
 void R_GammaChanged( qboolean do_reset_gamma )
@@ -1023,6 +1039,8 @@ void R_GammaChanged( qboolean do_reset_gamma )
 static void R_CheckCvars( void )
 {
 	qboolean rebuild = false;
+
+	GL_HLOE_CheckCvars();
 
 	if( FBitSet( gl_overbright.flags, FCVAR_CHANGED ))
 	{
