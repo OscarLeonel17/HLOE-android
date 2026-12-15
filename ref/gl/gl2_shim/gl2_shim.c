@@ -73,6 +73,7 @@ typedef struct
 	GLint uMV;
 	GLint uflashlight;
 	GLint upostfx;
+	GLint ubloom;
 	GLuint *vao_begin;
 } gl2wrap_prog_t;
 
@@ -101,6 +102,7 @@ static struct
 	GLfloat fog[4]; // color + density
 	GLfloat flashlight[4]; // x = mode, y = intensity
 	GLfloat postfx[4];     // x = blur_x, y = blur_y, z = contrast, w = saturation
+	GLfloat bloom[4];      // x = mode, y,z,w = params
 	GLfloat alpharef;
 	gl2wrap_prog_t progs[MAX_PROGS];
 	gl2wrap_prog_t *cur_prog;
@@ -375,6 +377,7 @@ static gl2wrap_prog_t *GL2_GetProg( const GLuint flags )
 	prog->uMV         = pglGetUniformLocationARB( glprog, "uMV" );
 	prog->uflashlight = pglGetUniformLocationARB( glprog, "uFlashlight" );
 	prog->upostfx     = pglGetUniformLocationARB( glprog, "uPostFX" );
+	prog->ubloom      = pglGetUniformLocationARB( glprog, "uBloom" );
 
 	if( gl2wrap_config.vao_mandatory )
 	{
@@ -439,6 +442,8 @@ static gl2wrap_prog_t *GL2_SetProg( const GLuint flags )
 				pglUniform4fvARB( prog->uflashlight, 1, gl2wrap.flashlight );
 			if( prog->upostfx >= 0 )
 				pglUniform4fvARB( prog->upostfx, 1, gl2wrap.postfx );
+			if( prog->ubloom >= 0 )
+				pglUniform4fvARB( prog->ubloom, 1, gl2wrap.bloom );
 			gl2wrap.uchanged = GL_FALSE;
 		}
 		GL2_UpdateMVP( prog );
@@ -1919,6 +1924,24 @@ void GL2_SetPostFX( float blur_x, float blur_y, float contrast, float saturation
 		gl2wrap.postfx[1] = blur_y;
 		gl2wrap.postfx[2] = contrast;
 		gl2wrap.postfx[3] = saturation;
+		gl2wrap.uchanged = GL_TRUE;
+	}
+}
+
+void GL2_SetBloomPass( int mode, float p1, float p2, float p3 )
+{
+	float fmode = (float)mode;
+
+	if( !gl2wrap_init )
+		return;
+
+	if( gl2wrap.bloom[0] != fmode || gl2wrap.bloom[1] != p1 ||
+		gl2wrap.bloom[2] != p2 || gl2wrap.bloom[3] != p3 )
+	{
+		gl2wrap.bloom[0] = fmode;
+		gl2wrap.bloom[1] = p1;
+		gl2wrap.bloom[2] = p2;
+		gl2wrap.bloom[3] = p3;
 		gl2wrap.uchanged = GL_TRUE;
 	}
 }
