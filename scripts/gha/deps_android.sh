@@ -11,18 +11,13 @@ ANDROID_COMMANDLINE_TOOLS_VER="14742923"
 ANDROID_BUILD_TOOLS_VER="36.0.0"
 ANDROID_PLATFORM_VER="android-35"
 ANDROID_NDK_VERSION="29.0.14206865"
-
 BUILD_ONCE_RUN_WITH_SPECIFIC_RUNTIME_VERSION="jbrsdk-21.0.10-linux-x64-b1163.110"
 
 echo "Download JDK 17"
 wget https://cache-redirector.jetbrains.com/intellij-jbr/$BUILD_ONCE_RUN_WITH_SPECIFIC_RUNTIME_VERSION.tar.gz -qO- | tar -xzf - || exit 1
 mv $BUILD_ONCE_RUN_WITH_SPECIFIC_RUNTIME_VERSION java
-
 export JAVA_HOME=$GITHUB_WORKSPACE/java
 export PATH=$PATH:$JAVA_HOME/bin
-
-echo "Download hlsdk-portable"
-git clone --depth 1 --recursive https://github.com/FWGS/hlsdk-portable -b mobile_hacks 3rdparty/hlsdk-portable || exit 1
 
 echo "Download SDL"
 pushd 3rdparty || exit 1
