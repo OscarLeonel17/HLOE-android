@@ -647,6 +647,8 @@ int GL2_ShimInit( void )
 	gl2wrap.color[1] = 1.f;
 	gl2wrap.color[2] = 1.f;
 	gl2wrap.color[3] = 1.f;
+	gl2wrap.postfx[2] = 1.f;
+	gl2wrap.postfx[3] = 1.f;
 	gl2wrap.uchanged = GL_TRUE;
 
 	total = 0;
