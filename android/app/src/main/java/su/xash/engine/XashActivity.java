@@ -402,7 +402,6 @@ public class XashActivity extends SDLActivity {
 		}
 
 		String argv = getIntent().getStringExtra("argv");
-		if (argv == null) argv = "-console -log";
-		return argv.split(" ");
+		if (argv == null) argv = "-ref gles3compat -console -log";
 	}
 }
