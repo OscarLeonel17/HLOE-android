@@ -198,7 +198,7 @@ void GL_CheckRenderTargets( void )
 {
 	int width, height;
 	float scale = bound( 0.1f, r_scene_scale.value, 8.0f );
-	qboolean wanted = scale != 1.0f;
+	qboolean wanted = scale != 1.0f || GL_HLOE_PostProcessActive();
 
 	GL_GetWindowSize( &width, &height );
 
@@ -370,7 +370,15 @@ void GL_BindScreenTarget( void )
 		if( tr.targets.msaa.fbo )
 			GL_BlitTarget( &tr.targets.msaa, tr.targets.scene.fbo, 0, 0, tr.targets.scene.width, tr.targets.scene.height, GL_NEAREST );
 
-		if( GL_Support( GL_FRAMEBUFFER_BLIT_EXT ))
+		if( GL_HLOE_PostProcessActive( ))
+		{
+			GL2_SetFlashlightMode( 0, 0.0f );
+			GL2_SetPostFX( tr.hloe_blur_x, tr.hloe_blur_y, r_hloe_contrast.value, r_hloe_saturation.value );
+			pglBindFramebuffer( GL_FRAMEBUFFER, screen->fbo );
+			GL_DrawTargetQuad( &tr.targets.scene, 0, 0, screen->width, screen->height, filter );
+			GL2_SetPostFX( 0.0f, 0.0f, 1.0f, 1.0f );
+		}
+		else if( GL_Support( GL_FRAMEBUFFER_BLIT_EXT ))
 		{
 			GL_BlitTarget( &tr.targets.scene, screen->fbo, 0, 0, screen->width, screen->height, filter );
 		}
@@ -399,6 +407,9 @@ void GL_PresentScreenTarget( void )
 
 	if( !GL_RenderTargetsActive( ))
 		return;
+
+	if( glState.sceneTargetDrawn )
+		GL_BindScreenTarget();
 
 	if( GL_Support( GL_FRAMEBUFFER_BLIT_EXT ))
 	{
