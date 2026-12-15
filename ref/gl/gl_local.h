@@ -40,6 +40,7 @@ void VGL_ShimEndFrame( void );
 #else
 static inline void GL2_SetFlashlightMode( int mode, float intensity ) { (void)mode; (void)intensity; }
 static inline void GL2_SetPostFX( float blur_x, float blur_y, float contrast, float saturation ) { (void)blur_x; (void)blur_y; (void)contrast; (void)saturation; }
+static inline void GL2_SetBloomPass( int mode, float p1, float p2, float p3 ) { (void)mode; (void)p1; (void)p2; (void)p3; }
 #endif
 #if XASH_PS4
 #include "gnm_shim/gnm_shim.h"
@@ -206,6 +207,8 @@ typedef struct
 	gl_rendertarget_t msaa;   // 3D passes when multisampling, resolved into scene
 	gl_rendertarget_t scene;  // 3D passes, sized by r_scene_scale
 	gl_rendertarget_t screen; // 2D pass, sized like the window
+	gl_rendertarget_t bloom0; // quarter-res bloom ping
+	gl_rendertarget_t bloom1; // quarter-res bloom pong
 	qboolean failed;
 } gl_rendertargets_t;
 
@@ -832,9 +835,14 @@ extern convar_t r_hloe_flashlight;
 extern convar_t r_hloe_blur;
 extern convar_t r_hloe_contrast;
 extern convar_t r_hloe_saturation;
+extern convar_t r_hloe_bloom;
+extern convar_t r_hloe_bloom_threshold;
+extern convar_t r_hloe_dlight_boost;
 extern convar_t r_potato;
 void GL_HLOE_InitCvars( void );
 qboolean GL_HLOE_PostProcessActive( void );
+qboolean GL_HLOE_BloomActive( void );
+float GL_HLOE_DlightScale( void );
 void GL_HLOE_CheckCvars( void );
 void GL_HLOE_BeginScene( void );
 void GL_HLOE_EndScene( void );
