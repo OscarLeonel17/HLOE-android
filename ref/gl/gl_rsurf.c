@@ -1182,6 +1182,12 @@ static void R_BlendLightmaps( void )
 
 	pglTexEnvi( GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE );
 
+	if( tr.hloe_flashlight_active )
+	{
+		float intensity = ( RI.currententity->curstate.rendermode != kRenderTransTexture && gl_overbright.value ) ? 0.65f : 1.30f;
+		GL2_SetFlashlightMode( 2, intensity );
+	}
+
 	// render static lightmaps first
 	for( int i = 0; i < MAX_LIGHTMAPS; i++ )
 	{
@@ -1262,6 +1268,8 @@ static void R_BlendLightmaps( void )
 				surf );
 		}
 	}
+
+	GL2_SetFlashlightMode( 0, 0.0f );
 
 	pglDisable( GL_BLEND );
 	pglDepthMask( GL_TRUE );
@@ -3306,6 +3314,9 @@ void R_DrawVBO( qboolean drawlightmap, qboolean drawtextures )
 
 	GL_SetupFogColorForSurfacesEx( 1, 0.5f, false );
 
+	if( tr.hloe_flashlight_active && drawlightmap && drawtextures )
+		GL2_SetFlashlightMode( 1, 1.0f );
+
 	R_SetupVBOArrayStatic( vbo, drawlightmap, drawtextures );
 	mtst.skiptexture = !drawtextures;
 	mtst.tmu_dt = glConfig.max_texture_units > 2 && r_vbo_detail.value == 2 ? XASH_TEXTURE2 : -1;
@@ -3396,6 +3407,8 @@ void R_DrawVBO( qboolean drawlightmap, qboolean drawtextures )
 		if( !drawtextures || !drawlightmap )
 			vbos.decaldata->lm[k] = NULL;
 	}
+
+	GL2_SetFlashlightMode( 0, 0.0f );
 
 	// Assert( !vbo->next );
 	R_ClearVBOState( drawlightmap, drawtextures );
