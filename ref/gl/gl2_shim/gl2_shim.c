@@ -70,6 +70,9 @@ typedef struct
 	GLint utex1;
 	GLint ufog;
 	GLint uMVP;
+	GLint uMV;
+	GLint uflashlight;
+	GLint upostfx;
 	GLuint *vao_begin;
 } gl2wrap_prog_t;
 
@@ -96,6 +99,8 @@ static struct
 	GLenum prim;
 	GLfloat color[4];
 	GLfloat fog[4]; // color + density
+	GLfloat flashlight[4]; // x = mode, y = intensity
+	GLfloat postfx[4];     // x = blur_x, y = blur_y, z = contrast, w = saturation
 	GLfloat alpharef;
 	gl2wrap_prog_t progs[MAX_PROGS];
 	gl2wrap_prog_t *cur_prog;
@@ -365,8 +370,11 @@ static gl2wrap_prog_t *GL2_GetProg( const GLuint flags )
 	prog->ualpha = pglGetUniformLocationARB( glprog, "uAlphaTest" );
 	prog->utex0  = pglGetUniformLocationARB( glprog, "uTex0" );
 	prog->utex1  = pglGetUniformLocationARB( glprog, "uTex1" );
-	prog->ufog   = pglGetUniformLocationARB( glprog, "uFog" );
-	prog->uMVP   = pglGetUniformLocationARB( glprog, "uMVP" );
+	prog->ufog        = pglGetUniformLocationARB( glprog, "uFog" );
+	prog->uMVP        = pglGetUniformLocationARB( glprog, "uMVP" );
+	prog->uMV         = pglGetUniformLocationARB( glprog, "uMV" );
+	prog->uflashlight = pglGetUniformLocationARB( glprog, "uFlashlight" );
+	prog->upostfx     = pglGetUniformLocationARB( glprog, "uPostFX" );
 
 	if( gl2wrap_config.vao_mandatory )
 	{
@@ -427,6 +435,10 @@ static gl2wrap_prog_t *GL2_SetProg( const GLuint flags )
 				pglUniform4fvARB( prog->ucolor, 1, gl2wrap.color );
 			if( prog->ufog >= 0 )
 				pglUniform4fvARB( prog->ufog, 1, gl2wrap.fog );
+			if( prog->uflashlight >= 0 )
+				pglUniform4fvARB( prog->uflashlight, 1, gl2wrap.flashlight );
+			if( prog->upostfx >= 0 )
+				pglUniform4fvARB( prog->upostfx, 1, gl2wrap.postfx );
 			gl2wrap.uchanged = GL_FALSE;
 		}
 		GL2_UpdateMVP( prog );
