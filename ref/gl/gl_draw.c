@@ -40,13 +40,10 @@ void R_DrawStretchPic( float x, float y, float w, float h, float s1, float t1, f
 	pglBegin( GL_QUADS );
 		pglTexCoord2f( s1, t1 );
 		pglVertex2f( x, y );
-
 		pglTexCoord2f( s2, t1 );
 		pglVertex2f( x + w, y );
-
 		pglTexCoord2f( s2, t2 );
 		pglVertex2f( x + w, y + h );
-
 		pglTexCoord2f( s1, t2 );
 		pglVertex2f( x, y + h );
 	pglEnd();
@@ -90,6 +87,7 @@ void GL_UpdateTexture( int texnum, int cols, int rows, int width, int height, co
 	}
 
 	byte *raw;
+
 	if( cols != width || rows != height )
 	{
 		raw = GL_ResampleTexture( buffer, cols, rows, width, height, false );
@@ -105,6 +103,52 @@ void GL_UpdateTexture( int texnum, int cols, int rows, int width, int height, co
 		gEngfuncs.Host_Error( "%s: size %i exceeds hardware limits\n", __func__, rows );
 
 	gl_texture_t *tex = R_GetTexture( texnum );
+	byte *conv_buf = NULL;
+
+#if XASH_GLES3COMPAT
+	if( fmt == PF_BGRA_32 )
+	{
+		size_t count = (size_t)cols * (size_t)rows;
+		qboolean keep_alpha = FBitSet( tex->flags, TF_HAS_ALPHA ) ? true : false;
+		conv_buf = Mem_Malloc( r_temppool, count * 4 );
+		for( size_t i = 0; i < count; i++ )
+		{
+			conv_buf[i * 4 + 0] = raw[i * 4 + 2];
+			conv_buf[i * 4 + 1] = raw[i * 4 + 1];
+			conv_buf[i * 4 + 2] = raw[i * 4 + 0];
+			conv_buf[i * 4 + 3] = keep_alpha ? raw[i * 4 + 3] : 255;
+		}
+		raw = conv_buf;
+		gl_format = GL_RGBA;
+		if( tex->format != GL_RGBA8 && tex->format != GL_RGBA )
+		{
+			tex->format = GL_RGBA8;
+			tex->width = 0;
+			tex->height = 0;
+		}
+	}
+	else if( fmt == PF_BGR_24 )
+	{
+		size_t count = (size_t)cols * (size_t)rows;
+		conv_buf = Mem_Malloc( r_temppool, count * 4 );
+		for( size_t i = 0; i < count; i++ )
+		{
+			conv_buf[i * 4 + 0] = raw[i * 3 + 2];
+			conv_buf[i * 4 + 1] = raw[i * 3 + 1];
+			conv_buf[i * 4 + 2] = raw[i * 3 + 0];
+			conv_buf[i * 4 + 3] = 255;
+		}
+		raw = conv_buf;
+		gl_format = GL_RGBA;
+		if( tex->format != GL_RGBA8 && tex->format != GL_RGBA )
+		{
+			tex->format = GL_RGBA8;
+			tex->width = 0;
+			tex->height = 0;
+		}
+	}
+#endif
+
 	GL_Bind( GL_KEEP_UNIT, texnum );
 
 	if( cols == tex->width && rows == tex->height )
@@ -117,6 +161,9 @@ void GL_UpdateTexture( int texnum, int cols, int rows, int width, int height, co
 	}
 
 	GL_ApplyTextureParams( tex );
+
+	if( conv_buf )
+		Mem_Free( conv_buf );
 }
 
 /*
@@ -170,10 +217,10 @@ void R_Set2DMode( qboolean enable )
 		GL_LoadMatrix( worldview_matrix );
 
 		GL_Cull( GL_NONE );
-
 		pglDepthMask( GL_FALSE );
 		pglDisable( GL_DEPTH_TEST );
 		pglEnable( GL_ALPHA_TEST );
+
 		// HUD and console must not be affected by fog
 		pglDisable( GL_FOG );
 		pglColor4f( 1.0f, 1.0f, 1.0f, 1.0f );
@@ -191,9 +238,11 @@ void R_Set2DMode( qboolean enable )
 
 		pglDepthMask( GL_TRUE );
 		pglEnable( GL_DEPTH_TEST );
+
 		// restore the scene fog that was disabled in 2D mode
 		if( gl_fog.value && ( RI.fogEnabled || RI.fogCustom ))
 			pglEnable( GL_FOG );
+
 		glState.in2DMode = false;
 
 		pglMatrixMode( GL_PROJECTION );
@@ -216,7 +265,6 @@ void R_Set2DMode( qboolean enable )
 /*
 ===============
 R_Set2DOffset
-
 ===============
 */
 void R_Set2DOffset( float x, float y )

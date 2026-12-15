@@ -12,21 +12,18 @@ but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 GNU General Public License for more details.
 */
-
 #include "gl_local.h"
 
 #if !XASH_GLES || !XASH_GL_STATIC
+
 static void GL_FreeRenderTarget( gl_rendertarget_t *target )
 {
 	if( target->fbo )
 		pglDeleteFramebuffers( 1, &target->fbo );
-
 	if( target->color )
 		pglDeleteRenderbuffers( 1, &target->color );
-
 	if( target->depth )
 		pglDeleteRenderbuffers( 1, &target->depth );
-
 	if( target->texnum )
 		GL_FreeTexture( target->texnum );
 
@@ -77,7 +74,6 @@ static qboolean GL_CreateRenderTarget( gl_rendertarget_t *rt, const char *name, 
 		}
 
 		gl_texture_t *tex = R_GetTexture( rt->texnum );
-
 		if( tex->width != width || tex->height != height )
 		{
 			gEngfuncs.Con_Printf( S_ERROR "%s: for %s got %dx%d texture, expected %dx%d\n", __func__, name, tex->width, tex->height, width, height );
@@ -98,7 +94,6 @@ static qboolean GL_CreateRenderTarget( gl_rendertarget_t *rt, const char *name, 
 	}
 
 	GLenum status = pglCheckFramebufferStatus( GL_FRAMEBUFFER );
-
 	pglBindRenderbuffer( GL_RENDERBUFFER, 0 );
 	pglBindFramebuffer( GL_FRAMEBUFFER, 0 );
 
@@ -128,6 +123,8 @@ void GL_FreeRenderTargets( void )
 	GL_FreeRenderTarget( &tr.targets.msaa );
 	GL_FreeRenderTarget( &tr.targets.scene );
 	GL_FreeRenderTarget( &tr.targets.screen );
+	GL_FreeRenderTarget( &tr.targets.bloom0 );
+	GL_FreeRenderTarget( &tr.targets.bloom1 );
 	glState.sceneTargetDrawn = false;
 }
 
@@ -141,7 +138,6 @@ static int GL_SceneTargetSamples( void )
 
 	GLint max_samples = 0;
 	pglGetIntegerv( GL_MAX_SAMPLES, &max_samples );
-
 	return Q_min( glConfig.max_multisamples, max_samples );
 }
 
@@ -198,7 +194,8 @@ void GL_CheckRenderTargets( void )
 {
 	int width, height;
 	float scale = bound( 0.1f, r_scene_scale.value, 8.0f );
-	qboolean wanted = scale != 1.0f || GL_HLOE_PostProcessActive();
+	qboolean bloom_wanted = GL_HLOE_BloomActive();
+	qboolean wanted = scale != 1.0f || GL_HLOE_PostProcessActive() || bloom_wanted;
 
 	GL_GetWindowSize( &width, &height );
 
@@ -223,7 +220,8 @@ void GL_CheckRenderTargets( void )
 
 	if( GL_RenderTargetsActive( ) && tr.targets.scene.width == scene_width && tr.targets.scene.height == scene_height
 		&& tr.targets.screen.width == width && tr.targets.screen.height == height
-		&& tr.targets.msaa.samples == samples )
+		&& tr.targets.msaa.samples == samples
+		&& (( !bloom_wanted && tr.targets.bloom0.fbo == 0 ) || ( bloom_wanted && tr.targets.bloom0.fbo != 0 )))
 	{
 		pglBindFramebuffer( GL_FRAMEBUFFER, tr.targets.screen.fbo );
 		glState.sceneTargetDrawn = false;
@@ -255,12 +253,26 @@ void GL_CheckRenderTargets( void )
 		return;
 	}
 
+	if( bloom_wanted )
+	{
+		int bloom_width = Q_max( 1, scene_width / 4 );
+		int bloom_height = Q_max( 1, scene_height / 4 );
+
+		if( !GL_CreateRenderTarget( &tr.targets.bloom0, "*fbo_bloom0", bloom_width, bloom_height, 0, RT_COLOR_TEXTURE )
+			|| !GL_CreateRenderTarget( &tr.targets.bloom1, "*fbo_bloom1", bloom_width, bloom_height, 0, RT_COLOR_TEXTURE ))
+		{
+			GL_FreeRenderTarget( &tr.targets.bloom0 );
+			GL_FreeRenderTarget( &tr.targets.bloom1 );
+			gEngfuncs.Con_Printf( S_WARN "r_hloe_bloom: can't create bloom render targets\n" );
+		}
+	}
+
 	gEngfuncs.Con_Reportf( "%s: scene %dx%d (%dx MSAA), screen %dx%d\n", __func__, scene_width, scene_height, samples, width, height );
 
 	pglBindFramebuffer( GL_FRAMEBUFFER, tr.targets.screen.fbo );
 }
 
-static void GL_DrawTargetQuad( const gl_rendertarget_t *rt, int x, int y, int width, int height, GLint filter )
+static void GL_DrawTargetQuad( const gl_rendertarget_t *rt, int x, int y, int width, int height, GLint filter, qboolean additive )
 {
 	matrix4x4 m;
 
@@ -282,7 +294,15 @@ static void GL_DrawTargetQuad( const gl_rendertarget_t *rt, int x, int y, int wi
 	GL_Cull( GL_NONE );
 	pglDisable( GL_DEPTH_TEST );
 	pglDepthMask( GL_FALSE );
-	pglDisable( GL_BLEND );
+	if( additive )
+	{
+		pglEnable( GL_BLEND );
+		pglBlendFunc( GL_ONE, GL_ONE );
+	}
+	else
+	{
+		pglDisable( GL_BLEND );
+	}
 	pglDisable( GL_ALPHA_TEST );
 	pglDisable( GL_FOG );
 	pglColor4f( 1.0f, 1.0f, 1.0f, 1.0f );
@@ -304,6 +324,11 @@ static void GL_DrawTargetQuad( const gl_rendertarget_t *rt, int x, int y, int wi
 	pglEnd();
 
 	pglTexEnvi( GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE );
+	if( additive )
+	{
+		pglDisable( GL_BLEND );
+		pglBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
+	}
 }
 
 static void GL_BlitTarget( const gl_rendertarget_t *src, GLuint dst_fbo, int dst_x, int dst_y, int dst_width, int dst_height, GLenum filter )
@@ -366,16 +391,48 @@ void GL_BindScreenTarget( void )
 	if( glState.sceneTargetDrawn )
 	{
 		GLint filter = gl_fbo_nearest.value ? GL_NEAREST : GL_LINEAR;
+		qboolean postfx = GL_HLOE_PostProcessActive();
+		qboolean bloom = GL_HLOE_BloomActive() && tr.targets.bloom0.fbo && tr.targets.bloom1.fbo;
 
 		if( tr.targets.msaa.fbo )
 			GL_BlitTarget( &tr.targets.msaa, tr.targets.scene.fbo, 0, 0, tr.targets.scene.width, tr.targets.scene.height, GL_NEAREST );
 
-		if( GL_HLOE_PostProcessActive( ))
+		if( bloom )
+		{
+			float thresh = bound( 0.1f, r_hloe_bloom_threshold.value, 0.98f );
+
+			GL2_SetFlashlightMode( 0, 0.0f );
+			GL2_SetPostFX( 0.0f, 0.0f, 1.0f, 1.0f );
+
+			GL2_SetBloomPass( 1, thresh, 1.0f / tr.targets.scene.width, 1.0f / tr.targets.scene.height );
+			pglBindFramebuffer( GL_FRAMEBUFFER, tr.targets.bloom0.fbo );
+			GL_DrawTargetQuad( &tr.targets.scene, 0, 0, tr.targets.bloom0.width, tr.targets.bloom0.height, GL_LINEAR, false );
+
+			GL2_SetBloomPass( 2, 1.5f / tr.targets.bloom0.width, 0.0f, 0.0f );
+			pglBindFramebuffer( GL_FRAMEBUFFER, tr.targets.bloom1.fbo );
+			GL_DrawTargetQuad( &tr.targets.bloom0, 0, 0, tr.targets.bloom1.width, tr.targets.bloom1.height, GL_LINEAR, false );
+
+			GL2_SetBloomPass( 2, 0.0f, 1.5f / tr.targets.bloom0.height, 0.0f );
+			pglBindFramebuffer( GL_FRAMEBUFFER, tr.targets.bloom0.fbo );
+			GL_DrawTargetQuad( &tr.targets.bloom1, 0, 0, tr.targets.bloom0.width, tr.targets.bloom0.height, GL_LINEAR, false );
+		}
+
+		if( postfx || bloom )
 		{
 			GL2_SetFlashlightMode( 0, 0.0f );
+			GL2_SetBloomPass( 0, 0.0f, 0.0f, 0.0f );
 			GL2_SetPostFX( tr.hloe_blur_x, tr.hloe_blur_y, r_hloe_contrast.value, r_hloe_saturation.value );
 			pglBindFramebuffer( GL_FRAMEBUFFER, screen->fbo );
-			GL_DrawTargetQuad( &tr.targets.scene, 0, 0, screen->width, screen->height, filter );
+			GL_DrawTargetQuad( &tr.targets.scene, 0, 0, screen->width, screen->height, filter, false );
+
+			if( bloom )
+			{
+				GL2_SetPostFX( 0.0f, 0.0f, 1.0f, 1.0f );
+				GL2_SetBloomPass( 3, bound( 0.0f, r_hloe_bloom.value, 3.0f ), 0.0f, 0.0f );
+				GL_DrawTargetQuad( &tr.targets.bloom0, 0, 0, screen->width, screen->height, GL_LINEAR, true );
+				GL2_SetBloomPass( 0, 0.0f, 0.0f, 0.0f );
+			}
+
 			GL2_SetPostFX( 0.0f, 0.0f, 1.0f, 1.0f );
 		}
 		else if( GL_Support( GL_FRAMEBUFFER_BLIT_EXT ))
@@ -385,7 +442,7 @@ void GL_BindScreenTarget( void )
 		else
 		{
 			pglBindFramebuffer( GL_FRAMEBUFFER, screen->fbo );
-			GL_DrawTargetQuad( &tr.targets.scene, 0, 0, screen->width, screen->height, filter );
+			GL_DrawTargetQuad( &tr.targets.scene, 0, 0, screen->width, screen->height, filter, false );
 		}
 
 		glState.sceneTargetDrawn = false;
@@ -419,7 +476,7 @@ void GL_PresentScreenTarget( void )
 	else
 	{
 		pglBindFramebuffer( GL_FRAMEBUFFER, 0 );
-		GL_DrawTargetQuad( screen, tr.offset_x, tr.offset_y, screen->width, screen->height, GL_NEAREST );
+		GL_DrawTargetQuad( screen, tr.offset_x, tr.offset_y, screen->width, screen->height, GL_NEAREST, false );
 	}
 }
 

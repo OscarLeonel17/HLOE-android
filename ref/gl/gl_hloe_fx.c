@@ -1,6 +1,6 @@
 /*
-gl_hloe_fx.c - optional OpenGL ES 3.0 visual effects and potato mode
-Copyright (C) 2026
+gl_hloe_fx.c - Half-Life: Opposing Effect visual FX & potato mode
+Copyright (C) 2026 OscarLeonel17
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -10,11 +10,14 @@ the Free Software Foundation, either version 3 of the License, or
 
 #include "gl_local.h"
 
-CVAR_DEFINE_AUTO( r_hloe_fx, "1", FCVAR_GLCONFIG, "enable HL2 flashlight cone, subtle motion blur and color boost" );
+CVAR_DEFINE_AUTO( r_hloe_fx, "1", FCVAR_GLCONFIG, "enable HL2 flashlight cone, subtle motion blur, bloom and color boost" );
 CVAR_DEFINE_AUTO( r_hloe_flashlight, "1", FCVAR_GLCONFIG, "enable HL2-style projected flashlight cone when r_hloe_fx is 1" );
 CVAR_DEFINE_AUTO( r_hloe_blur, "1.0", FCVAR_GLCONFIG, "subtle rotational motion blur strength when r_hloe_fx is 1" );
 CVAR_DEFINE_AUTO( r_hloe_contrast, "1.08", FCVAR_GLCONFIG, "subtle contrast boost when r_hloe_fx is 1" );
 CVAR_DEFINE_AUTO( r_hloe_saturation, "1.12", FCVAR_GLCONFIG, "subtle saturation boost when r_hloe_fx is 1" );
+CVAR_DEFINE_AUTO( r_hloe_bloom, "0.75", FCVAR_GLCONFIG, "bloom glow intensity when r_hloe_fx is 1 (0 = off)" );
+CVAR_DEFINE_AUTO( r_hloe_bloom_threshold, "0.72", FCVAR_GLCONFIG, "brightness threshold for bloom glow (0.1 to 0.98)" );
+CVAR_DEFINE_AUTO( r_hloe_dlight_boost, "1.35", FCVAR_GLCONFIG, "dynamic light brightness boost when r_hloe_fx is 1 (1.0 = normal)" );
 CVAR_DEFINE_AUTO( r_potato, "0", FCVAR_GLCONFIG, "potato mode: disable FX and drop filtering/dynamic lights for maximum FPS" );
 
 #define MAX_SUPPRESSED_DLIGHTS 4
@@ -29,6 +32,9 @@ void GL_HLOE_InitCvars( void )
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_blur );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_contrast );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_saturation );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_bloom );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_bloom_threshold );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_dlight_boost );
 	gEngfuncs.Cvar_RegisterVariable( &r_potato );
 }
 
@@ -47,6 +53,22 @@ qboolean GL_HLOE_PostProcessActive( void )
 		return true;
 
 	return false;
+}
+
+qboolean GL_HLOE_BloomActive( void )
+{
+	if( r_potato.value || !r_hloe_fx.value )
+		return false;
+
+	return r_hloe_bloom.value > 0.01f;
+}
+
+float GL_HLOE_DlightScale( void )
+{
+	if( r_potato.value || !r_hloe_fx.value )
+		return 1.0f;
+
+	return bound( 0.2f, r_hloe_dlight_boost.value, 4.0f );
 }
 
 void GL_HLOE_CheckCvars( void )
@@ -132,7 +154,7 @@ static void GL_HLOE_UpdateMotionBlur( void )
 
 	if( total_speed > deadzone )
 	{
-		float strength = bound( 0.0f, r_hloe_blur.value, 3.0f );
+		float strength = bound( 0.0f, r_hloe_blur.value, 4.0f );
 		float mag = bound( 0.0f, ( total_speed - deadzone ) / 520.0f, 1.0f ) * 0.011f * strength;
 
 		target_x = ( -yaw_speed / total_speed ) * mag;
@@ -150,13 +172,13 @@ static void GL_HLOE_UpdateMotionBlur( void )
 
 	if( tr.rotation & 1 )
 	{
-		tr.hloe_blur_x = bound( -0.015f, smooth_y, 0.015f );
-		tr.hloe_blur_y = bound( -0.015f, -smooth_x, 0.015f );
+		tr.hloe_blur_x = bound( -0.030f, smooth_y, 0.030f );
+		tr.hloe_blur_y = bound( -0.030f, -smooth_x, 0.030f );
 	}
 	else
 	{
-		tr.hloe_blur_x = bound( -0.015f, smooth_x, 0.015f );
-		tr.hloe_blur_y = bound( -0.015f, smooth_y, 0.015f );
+		tr.hloe_blur_x = bound( -0.030f, smooth_x, 0.030f );
+		tr.hloe_blur_y = bound( -0.030f, smooth_y, 0.030f );
 	}
 }
 
