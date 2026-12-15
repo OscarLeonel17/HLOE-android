@@ -1,8 +1,10 @@
 package su.xash.engine;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.net.Uri;
 import android.os.Build;
@@ -27,18 +29,39 @@ import su.xash.engine.util.Prefs;
 import su.xash.engine.util.SoftKeyboardPan;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 public class XashActivity extends SDLActivity {
 	private boolean mUseVolumeKeys;
 	private volatile float[] mWindowInsets = new float[4];
 	private String mPackageName;
+	private CountDownLatch mPermissionLatch;
+	private static final int REQ_STORAGE_PERM = 1001;
+	private static final int REQ_MANAGE_STORAGE = 1002;
 	private static final String TAG = "XashActivity";
+
+	private boolean hasStoragePermission() {
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+			return Environment.isExternalStorageManager();
+		}
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+			return checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+				&& checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+		}
+		return true;
+	}
 
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
+		if (!hasStoragePermission()) {
+			mPermissionLatch = new CountDownLatch(1);
+		}
+
 		super.onCreate(savedInstanceState);
 		setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
 
@@ -59,16 +82,44 @@ public class XashActivity extends SDLActivity {
 			mSurface.requestApplyInsets();
 		}
 
-		// En Android 11+ pide permiso de acceso a todos los archivos la primera vez para poder leer la SD
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-			try {
-				Toast.makeText(this, "Activa el permiso de archivos para leer tu SD y vuelve a abrir", Toast.LENGTH_LONG).show();
-				Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-				intent.setData(Uri.parse("package:" + getPackageName()));
-				startActivity(intent);
-			} catch (Exception e) {
-				Log.w(TAG, "No se pudo abrir ajustes de almacenamiento", e);
+		if (mPermissionLatch != null) {
+			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+				try {
+					Toast.makeText(this, "Activa el permiso de archivos para leer tu SD", Toast.LENGTH_LONG).show();
+					Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+					intent.setData(Uri.parse("package:" + getPackageName()));
+					startActivityForResult(intent, REQ_MANAGE_STORAGE);
+				} catch (Exception e) {
+					Log.w(TAG, "No se pudo abrir ajustes de almacenamiento", e);
+					mPermissionLatch.countDown();
+				}
+			} else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+				requestPermissions(
+					new String[] {
+						Manifest.permission.READ_EXTERNAL_STORAGE,
+						Manifest.permission.WRITE_EXTERNAL_STORAGE
+					},
+					REQ_STORAGE_PERM
+				);
+			} else {
+				mPermissionLatch.countDown();
 			}
+		}
+	}
+
+	@Override
+	public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+		super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+		if (requestCode == REQ_STORAGE_PERM && mPermissionLatch != null) {
+			mPermissionLatch.countDown();
+		}
+	}
+
+	@Override
+	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+		super.onActivityResult(requestCode, resultCode, data);
+		if (requestCode == REQ_MANAGE_STORAGE && mPermissionLatch != null) {
+			mPermissionLatch.countDown();
 		}
 	}
 
@@ -205,6 +256,12 @@ public class XashActivity extends SDLActivity {
 		CrashReports.writeIntentInfo(this, sb.toString());
 	}
 
+	private void addRootIfValid(List<File> roots, File dir) {
+		if (dir != null && dir.isDirectory() && !roots.contains(dir)) {
+			roots.add(dir);
+		}
+	}
+
 	private List<File> getStorageRoots() {
 		List<File> roots = new ArrayList<>();
 
@@ -212,10 +269,7 @@ public class XashActivity extends SDLActivity {
 			StorageManager sm = getSystemService(StorageManager.class);
 			if (sm != null) {
 				for (StorageVolume vol : sm.getStorageVolumes()) {
-					File dir = vol.getDirectory();
-					if (dir != null && dir.isDirectory()) {
-						roots.add(dir);
-					}
+					addRootIfValid(roots, vol.getDirectory());
 				}
 			}
 		}
@@ -227,45 +281,72 @@ public class XashActivity extends SDLActivity {
 				String path = ext.getAbsolutePath();
 				int idx = path.indexOf("/Android/data/");
 				if (idx > 0) {
-					File root = new File(path.substring(0, idx));
-					if (root.isDirectory() && !roots.contains(root)) {
-						roots.add(root);
-					}
+					addRootIfValid(roots, new File(path.substring(0, idx)));
 				}
 			}
 		}
 
-		File primary = Environment.getExternalStorageDirectory();
-		if (primary != null && primary.isDirectory() && !roots.contains(primary)) {
-			roots.add(primary);
+		File storageDir = new File("/storage");
+		File[] storageList = storageDir.listFiles();
+		if (storageList != null) {
+			for (File vol : storageList) {
+				if (vol.isDirectory() && !vol.getName().equals("self") && !vol.getName().equals("emulated")) {
+					addRootIfValid(roots, vol);
+				}
+			}
 		}
+
+		addRootIfValid(roots, Environment.getExternalStorageDirectory());
 		return roots;
 	}
 
-	private String findGameBaseDir(String gamedir) {
+	private File findGameBaseDir(String gamedir) {
 		String[] subFolders = new String[] {
+			"Android/data/su.xash.engine.test/files/xash",
+			"Android/data/su.xash.engine.test/files",
+			"Android/data/su.xash.engine/files/xash",
+			"Android/data/su.xash.engine/files",
 			"xash",
 			"HLOE",
-			"Android/data/" + getPackageName() + "/files",
-			"Android/data/su.xash.engine.test/files",
-			"Android/data/su.xash.engine/files"
+			"Android/data/" + getPackageName() + "/files/xash",
+			"Android/data/" + getPackageName() + "/files"
 		};
 
 		for (File root : getStorageRoots()) {
 			for (String sub : subFolders) {
 				File candidate = new File(root, sub);
 				if (new File(candidate, "valve").isDirectory() || new File(candidate, gamedir).isDirectory()) {
-					Log.i(TAG, "BaseDir encontrado automaticamente: " + candidate.getAbsolutePath());
-					return candidate.getAbsolutePath();
+					Log.i(TAG, "Juego encontrado en: " + candidate.getAbsolutePath());
+					return candidate;
 				}
 			}
 		}
 
-		return Prefs.getGamePath(this).getAbsolutePath();
+		return null;
+	}
+
+	private boolean canWriteDir(File dir) {
+		if (dir == null || !dir.isDirectory()) return false;
+		File probe = null;
+		try {
+			probe = File.createTempFile(".hloe_write_test", null, dir);
+			return probe.exists();
+		} catch (IOException | SecurityException e) {
+			return false;
+		} finally {
+			if (probe != null) probe.delete();
+		}
 	}
 
 	@Override
 	protected String[] getArguments() {
+		if (mPermissionLatch != null) {
+			try {
+				mPermissionLatch.await(30, TimeUnit.SECONDS);
+			} catch (InterruptedException ignored) {
+			}
+		}
+
 		File crashDir = new File(getFilesDir(), "crashes");
 		crashDir.mkdirs();
 		nativeSetenv("XASH3D_CRASH_DIR", crashDir.getAbsolutePath());
@@ -281,20 +362,35 @@ public class XashActivity extends SDLActivity {
 		nativeSetenv("XASH3D_GAMELIBDIR", gamelibdir);
 
 		String rodir = System.getenv("XASH3D_RODIR");
+		String basedir = getIntent().getStringExtra("basedir");
+
+		if (basedir == null) {
+			File found = findGameBaseDir(gamedir);
+			if (found != null) {
+				if (canWriteDir(found)) {
+					basedir = found.getAbsolutePath();
+				} else {
+					rodir = found.getAbsolutePath();
+					File ownExt = getExternalFilesDir(null);
+					File writableBase = (ownExt != null) ? ownExt : getFilesDir();
+					new File(writableBase, gamedir).mkdirs();
+					basedir = writableBase.getAbsolutePath();
+				}
+			} else {
+				basedir = Prefs.getGamePath(this).getAbsolutePath();
+			}
+		}
+
 		if (rodir == null) {
 			rodir = getFilesDir().getAbsolutePath() + "/gamelibs";
-			nativeSetenv("XASH3D_RODIR", rodir);
 		}
+		nativeSetenv("XASH3D_RODIR", rodir);
 		Log.i(TAG, "XASH3D_RODIR = " + rodir);
+		Log.i(TAG, "XASH3D_BASEDIR = " + basedir);
+		nativeSetenv("XASH3D_BASEDIR", basedir);
 
 		String pakfile = getIntent().getStringExtra("pakfile");
 		if (pakfile != null) nativeSetenv("XASH3D_EXTRAS_PAK2", pakfile);
-
-		String basedir = getIntent().getStringExtra("basedir");
-		if (basedir == null) {
-			basedir = findGameBaseDir(gamedir);
-		}
-		nativeSetenv("XASH3D_BASEDIR", basedir);
 
 		mUseVolumeKeys = getIntent().getBooleanExtra("usevolume", false);
 		mPackageName = getIntent().getStringExtra("package");
