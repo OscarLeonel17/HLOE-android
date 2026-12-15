@@ -1364,6 +1364,8 @@ static void GL2_UpdateMVP( gl2wrap_prog_t *prog )
 		ClearBits( gl2wrap_matrix.update, BIT64( prog->flags ));
 		GL2_Mul4x4( gl2wrap_matrix.mv, gl2wrap_matrix.pr, gl2wrap_matrix.mvp );
 		pglUniformMatrix4fvARB( prog->uMVP, 1, false, (void *)gl2wrap_matrix.mvp );
+		if( prog->uMV >= 0 )
+			pglUniformMatrix4fvARB( prog->uMV, 1, false, (void *)gl2wrap_matrix.mv );
 	}
 }
 
@@ -1888,5 +1890,36 @@ void GL2_ShimInstall( void )
 	GL2_OVERRIDE_PTR_B( BindTexture )
 #endif
 	GL2_AllocArrays();
+}
+
+void GL2_SetFlashlightMode( int mode, float intensity )
+{
+	float fmode = (float)mode;
+
+	if( !gl2wrap_init )
+		return;
+
+	if( gl2wrap.flashlight[0] != fmode || gl2wrap.flashlight[1] != intensity )
+	{
+		gl2wrap.flashlight[0] = fmode;
+		gl2wrap.flashlight[1] = intensity;
+		gl2wrap.uchanged = GL_TRUE;
+	}
+}
+
+void GL2_SetPostFX( float blur_x, float blur_y, float contrast, float saturation )
+{
+	if( !gl2wrap_init )
+		return;
+
+	if( gl2wrap.postfx[0] != blur_x || gl2wrap.postfx[1] != blur_y ||
+		gl2wrap.postfx[2] != contrast || gl2wrap.postfx[3] != saturation )
+	{
+		gl2wrap.postfx[0] = blur_x;
+		gl2wrap.postfx[1] = blur_y;
+		gl2wrap.postfx[2] = contrast;
+		gl2wrap.postfx[3] = saturation;
+		gl2wrap.uchanged = GL_TRUE;
+	}
 }
 #endif
