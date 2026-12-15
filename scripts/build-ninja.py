@@ -17,22 +17,17 @@ import shutil
 import subprocess
 import sys
 
-
 def run_cmake(bin_path, libs, inst_path):
 	cmake_exec = ["cmake", "--build", bin_path]
 	cmake_process = subprocess.Popen(cmake_exec)
 	cmake_process.communicate()
-
 	if libs:
 		for lib in libs:
 			src = os.path.join(bin_path, *lib.split("/"))
 			dest = os.path.join(inst_path, lib.split("/")[-1])
-
 			dest_dir = os.path.dirname(dest)
-
 			if not os.path.exists(dest_dir):
 				os.makedirs(dest_dir)
-
 			shutil.copyfile(src, dest)
 	else:
 		cmake_exec = ["cmake", "--install", bin_path, "--prefix", inst_path]
@@ -46,32 +41,23 @@ def main():
 	parser.add_argument("out_dir")
 	parser.add_argument("waflock")
 	parser.add_argument("--targets", type=str, default="")
-
 	args = parser.parse_args()
 
 	waf_path = os.path.join(args.top_dir, "waf")
-
 	env = os.environ.copy()
 	env["WAFLOCK"] = args.waflock
-
 	waf_exec = [sys.executable, waf_path, args.cmd, "-t", args.top_dir]
-
 	if args.targets:
 		waf_exec += ["--targets={}".format(args.targets)]
 	else:
-		# build SDL2 and hlsdk-portable with cmake
+		# build SDL2 and mainui with cmake (sin sobrescribir los .so de jniLibs)
 		sdl_bin_path = os.path.join(args.out_dir, "SDL")
-		hlsdk_bin_path = os.path.join(args.out_dir, "hlsdk-portable")
 		mainui_bin_path = os.path.join(args.out_dir, "mainui")
-
 		abi = args.waflock.replace(".lock-waf_android_", "").replace("_build", "")
 		inst_path = os.path.join(args.top_dir, "android", "app", "src", "main", "jniLibs", abi)
-
 		if not os.path.exists(inst_path):
 			os.makedirs(inst_path)
-
 		run_cmake(sdl_bin_path, ["libSDL2.so"], inst_path)
-		run_cmake(hlsdk_bin_path, None, inst_path)
 		run_cmake(mainui_bin_path, None, inst_path)
 
 		ffmpeg_lib_path = os.path.join(args.top_dir, "3rdparty", "ffmpeg", abi, "lib")
@@ -82,7 +68,6 @@ def main():
 
 	process = subprocess.Popen(waf_exec, env=env)
 	process.communicate()
-
 	return 0
 
 if __name__ == "__main__":
