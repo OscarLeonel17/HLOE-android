@@ -17,8 +17,10 @@ CVAR_DEFINE_AUTO( r_hloe_contrast, "1.08", FCVAR_GLCONFIG, "subtle contrast boos
 CVAR_DEFINE_AUTO( r_hloe_saturation, "1.12", FCVAR_GLCONFIG, "subtle saturation boost when r_hloe_fx is 1" );
 CVAR_DEFINE_AUTO( r_potato, "0", FCVAR_GLCONFIG, "potato mode: disable FX and drop filtering/dynamic lights for maximum FPS" );
 
-static dlight_t *hloe_suppressed_dl = NULL;
-static float hloe_saved_dl_radius = 0.0f;
+#define MAX_SUPPRESSED_DLIGHTS 4
+static dlight_t *hloe_suppressed_dls[MAX_SUPPRESSED_DLIGHTS];
+static float hloe_saved_dl_radii[MAX_SUPPRESSED_DLIGHTS];
+static int hloe_suppressed_count = 0;
 
 void GL_HLOE_InitCvars( void )
 {
@@ -158,12 +160,32 @@ static void GL_HLOE_UpdateMotionBlur( void )
 	}
 }
 
+static qboolean GL_HLOE_IsLocalFlashlightDlight( const dlight_t *dl, int local_key )
+{
+	if( dl->die < gp_cl->time || dl->radius <= 0.0f )
+		return false;
+
+	// Vanilla Half-Life flashlight dlight
+	if( dl->key == local_key && dl->radius <= 85.0f )
+		return true;
+
+	// Custom HLOE UpdateClearFlashlight dlFar (ent->index + 64)
+	if( dl->key == ( local_key + 64 ) && fabs( dl->radius - 215.0f ) < 2.0f )
+		return true;
+
+	// Custom HLOE UpdateClearFlashlight dlNear (ent->index)
+	if( dl->key == local_key && fabs( dl->radius - 150.0f ) < 2.0f &&
+		dl->color.r == 215 && dl->color.g == 225 && dl->color.b == 240 )
+		return true;
+
+	return false;
+}
+
 void GL_HLOE_BeginScene( void )
 {
 	qboolean use_flashlight = false;
 
-	hloe_suppressed_dl = NULL;
-	hloe_saved_dl_radius = 0.0f;
+	hloe_suppressed_count = 0;
 
 	if( FBitSet( RI.rvp.flags, RF_DRAW_WORLD ) && !FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ))
 		GL_HLOE_UpdateMotionBlur();
@@ -176,13 +198,16 @@ void GL_HLOE_BeginScene( void )
 		for( int i = 0; i < MAX_DLIGHTS; i++ )
 		{
 			dlight_t *dl = &gp_dlights[i];
-			if( dl->key == local_key && dl->die >= gp_cl->time && dl->radius > 0.0f && dl->radius <= 85.0f )
+			if( GL_HLOE_IsLocalFlashlightDlight( dl, local_key ))
 			{
-				hloe_suppressed_dl = dl;
-				hloe_saved_dl_radius = dl->radius;
+				if( hloe_suppressed_count < MAX_SUPPRESSED_DLIGHTS )
+				{
+					hloe_suppressed_dls[hloe_suppressed_count] = dl;
+					hloe_saved_dl_radii[hloe_suppressed_count] = dl->radius;
+					hloe_suppressed_count++;
+				}
 				dl->radius = 0.0f;
 				use_flashlight = true;
-				break;
 			}
 		}
 
@@ -196,12 +221,12 @@ void GL_HLOE_BeginScene( void )
 
 void GL_HLOE_EndScene( void )
 {
-	if( hloe_suppressed_dl )
+	for( int i = 0; i < hloe_suppressed_count; i++ )
 	{
-		hloe_suppressed_dl->radius = hloe_saved_dl_radius;
-		hloe_suppressed_dl = NULL;
-		hloe_saved_dl_radius = 0.0f;
+		if( hloe_suppressed_dls[i] )
+			hloe_suppressed_dls[i]->radius = hloe_saved_dl_radii[i];
 	}
+	hloe_suppressed_count = 0;
 
 	tr.hloe_flashlight_active = false;
 	GL2_SetFlashlightMode( 0, 0.0f );
