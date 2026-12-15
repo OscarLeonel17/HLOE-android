@@ -37,6 +37,9 @@ void VGL_ShimEndFrame( void );
 #endif
 #if !defined(XASH_GL_STATIC)
 #include "gl2_shim/gl2_shim.h"
+#else
+static inline void GL2_SetFlashlightMode( int mode, float intensity ) { (void)mode; (void)intensity; }
+static inline void GL2_SetPostFX( float blur_x, float blur_y, float contrast, float saturation ) { (void)blur_x; (void)blur_y; (void)contrast; (void)saturation; }
 #endif
 #if XASH_PS4
 #include "gnm_shim/gnm_shim.h"
@@ -268,6 +271,10 @@ typedef struct
 	int offset_x, offset_y; // picture position in the window, see R_SetDisplayTransform
 
 	gl_rendertargets_t targets;
+
+	qboolean hloe_flashlight_active;
+	float hloe_blur_x;
+	float hloe_blur_y;
 } gl_globals_t;
 
 typedef struct
@@ -816,6 +823,21 @@ extern convar_t r_ripple_updatetime;
 extern convar_t r_ripple_spawntime;
 extern convar_t r_large_lightmaps;
 extern convar_t r_scene_scale;
+
+//
+// gl_hloe_fx.c
+//
+extern convar_t r_hloe_fx;
+extern convar_t r_hloe_flashlight;
+extern convar_t r_hloe_blur;
+extern convar_t r_hloe_contrast;
+extern convar_t r_hloe_saturation;
+extern convar_t r_potato;
+void GL_HLOE_InitCvars( void );
+qboolean GL_HLOE_PostProcessActive( void );
+void GL_HLOE_CheckCvars( void );
+void GL_HLOE_BeginScene( void );
+void GL_HLOE_EndScene( void );
 
 //
 // engine shared convars
