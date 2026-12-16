@@ -1,5 +1,5 @@
 /*
-s_dsp.c - digital signal processing algorithms for audio FX
+s_dsp.c - digital signal processing algorithms for audio FX (HLOE stereo echo & water FX)
 Copyright (C) 2009 Uncle Mike
 Copyright (C) 2016-2024 Alibek Omarov
 
@@ -521,10 +521,22 @@ static void DLY_DoDelay( portable_samplepair_t *paint, int count )
 
 			dly->lpdelayline[dly->idelayinput] = val;
 
-			val >>= 2;
+			float escale = bound( 0.0f, s_hloe_echo.value, 2.0f );
+			val = ( val * (int)( 64.0f * escale )) >> 8;
 
-			paint->left = CLIP16( paint->left + val );
-			paint->right = CLIP16( paint->right + val );
+			if( escale > 0.01f )
+			{
+				// Subtle stereo spread between left/right echo taps
+				int val_l = val;
+				int val_r = ( val * 3 + dly->lp0 ) >> 2;
+				paint->left = CLIP16( paint->left + val_l );
+				paint->right = CLIP16( paint->right + val_r );
+			}
+			else
+			{
+				paint->left = CLIP16( paint->left + val );
+				paint->right = CLIP16( paint->right + val );
+			}
 		}
 		else
 		{
@@ -692,20 +704,33 @@ static void RVB_DoReverb( portable_samplepair_t *paint, int count )
 	if( !dly1->lpdelayline )
 		return;
 
+	float escale = bound( 0.0f, s_hloe_echo.value, 2.0f );
 	for( ; count; count--, paint++ )
 	{
 		int vlr = ( paint->left + paint->right ) >> 1;
-		int voutm;
+		int v1 = RVB_DoReverbForOneDly( dly1, vlr, paint );
+		int v2 = RVB_DoReverbForOneDly( dly2, vlr, paint );
 
-		voutm = RVB_DoReverbForOneDly( dly1, vlr, paint );
-		voutm += RVB_DoReverbForOneDly( dly2, vlr, paint );
+		if( escale > 0.01f )
+		{
+			int out_l = ( v1 * 17 + v2 * 9 ) >> 4;
+			int out_r = ( v2 * 17 + v1 * 9 ) >> 4;
+			int mul = (int)( ( dsp_coeff_table.value == 1.0f ? 42.0f : 44.0f ) * escale );
+			out_l = ( out_l * mul ) >> 8;
+			out_r = ( out_r * mul ) >> 8;
+			paint->left = CLIP16( paint->left + out_l );
+			paint->right = CLIP16( paint->right + out_r );
+		}
+		else
+		{
+			int voutm = v1 + v2;
+			if( dsp_coeff_table.value == 1.0f )
+				voutm /= 6; // alpha
+			else voutm = (11 * voutm) >> 6;
 
-		if( dsp_coeff_table.value == 1.0f )
-			voutm /= 6; // alpha
-		else voutm = (11 * voutm) >> 6;
-
-		paint->left = CLIP16( paint->left + voutm );
-		paint->right = CLIP16( paint->right + voutm );
+			paint->left = CLIP16( paint->left + voutm );
+			paint->right = CLIP16( paint->right + voutm );
+		}
 	}
 }
 
@@ -850,9 +875,54 @@ SX_RoomFX
 (xash dsp interface)
 ===========
 */
+static void SX_HloeWaterFX( portable_samplepair_t *paint, int count )
+{
+	static float lp_l = 0.0f, lp_r = 0.0f;
+	static float sub_l = 0.0f, sub_r = 0.0f;
+	static float cur_phase = 0.0f;
+
+	if( count <= 0 || s_hloe_water_fx.value <= 0.01f || cl.local.waterlevel < 3 )
+		return;
+
+	float depth = S_GetUnderwaterDepth();
+	float strength = bound( 0.0f, s_hloe_water_fx.value, 2.0f );
+	float wet = bound( 0.0f, strength * 0.85f, 1.0f );
+	float alpha = 0.135f - depth * 0.075f;
+	alpha = bound( 0.045f, alpha, 0.16f );
+
+	float rate = (float)( snd.format.speed > 0 ? snd.format.speed : SOUND_DMA_SPEED );
+	float dphase = 2.0f * M_PI_F * 0.85f / rate;
+
+	for( int i = 0; i < count; i++ )
+	{
+		float l = (float)paint[i].left;
+		float r = (float)paint[i].right;
+
+		lp_l += alpha * ( l - lp_l );
+		lp_r += alpha * ( r - lp_r );
+		sub_l += 0.018f * ( lp_l - sub_l );
+		sub_r += 0.018f * ( lp_r - sub_r );
+
+		float sway = sinf( cur_phase ) * 0.10f * Q_min( strength, 1.5f );
+		float wl = ( lp_l + sub_l * 0.35f * strength ) * ( 1.0f + sway );
+		float wr = ( lp_r + sub_r * 0.35f * strength ) * ( 1.0f - sway );
+
+		cur_phase += dphase;
+		if( cur_phase > 6.2831853f ) cur_phase -= 6.2831853f;
+
+		paint[i].left = CLIP16( (int)( l * ( 1.0f - wet ) + wl * wet ));
+		paint[i].right = CLIP16( (int)( r * ( 1.0f - wet ) + wr * wet ));
+	}
+}
+
 void SX_RoomFX( portable_samplepair_t *paint, int num_samples )
 {
-	if( room_off.value || !num_samples )
+	if( !num_samples )
+		return;
+
+	SX_HloeWaterFX( paint, num_samples );
+
+	if( room_off.value )
 		return;
 
 	SX_CheckPresets();

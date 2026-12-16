@@ -1,5 +1,5 @@
 /*
-s_mix.c - portable code to mix sounds
+s_mix.c - portable code to mix sounds (HLOE EQ, stereo & tinnitus)
 Copyright (C) 2009 Uncle Mike
 
 This program is free software: you can redistribute it and/or modify
@@ -18,6 +18,114 @@ GNU General Public License for more details.
 #include "client.h"
 
 static portable_samplepair_t roombuffer[(PAINTBUFFER_SIZE+1)], paintbuffer[(PAINTBUFFER_SIZE+1)];
+
+static float hloe_tinnitus_env = 0.0f;
+
+void S_TriggerExplosionTinnitus( float strength )
+{
+	if( strength <= 0.0f )
+	{
+		hloe_tinnitus_env = 0.0f;
+		return;
+	}
+
+	if( s_hloe_tinnitus.value <= 0.01f )
+		return;
+
+	float s = bound( 0.0f, strength, 1.0f );
+	if( s > hloe_tinnitus_env )
+		hloe_tinnitus_env = s;
+}
+
+static void S_HLOE_MasterAudioFX( portable_samplepair_t *paint, int count )
+{
+	static float bass_l = 0.0f, bass_r = 0.0f;
+	static float clar_l = 0.0f, clar_r = 0.0f;
+	static float muffle_l = 0.0f, muffle_r = 0.0f;
+	static float phase1 = 0.0f, phase2 = 0.0f;
+
+	if( count <= 0 )
+		return;
+
+	float bass_gain = bound( 0.0f, s_hloe_bass.value, 2.0f ) * 0.85f;
+	float clar_gain = bound( 0.0f, s_hloe_clarity.value, 2.0f ) * 0.55f;
+	float stereo_add = bound( 0.0f, s_hloe_stereo.value, 2.0f ) * 0.50f;
+	float tinn_scale = ( cls.key_dest != key_menu ) ? bound( 0.0f, s_hloe_tinnitus.value, 2.0f ) : 0.0f;
+	qboolean do_tinnitus = ( hloe_tinnitus_env > 0.001f && tinn_scale > 0.01f );
+
+	if( bass_gain <= 0.001f && clar_gain <= 0.001f && stereo_add <= 0.001f && !do_tinnitus )
+	{
+		if( hloe_tinnitus_env > 0.0f && cls.key_dest != key_menu )
+			hloe_tinnitus_env = 0.0f;
+		return;
+	}
+
+	float rate = (float)( snd.format.speed > 0 ? snd.format.speed : SOUND_DMA_SPEED );
+	float dt = 1.0f / rate;
+	float dp1 = 2.0f * M_PI_F * 2680.0f * dt;
+	float dp2 = 2.0f * M_PI_F * 3420.0f * dt;
+	float master_vol = S_GetMasterVolume();
+
+	for( int i = 0; i < count; i++ )
+	{
+		float l = (float)paint[i].left;
+		float r = (float)paint[i].right;
+
+		if( bass_gain > 0.001f )
+		{
+			bass_l += 0.016f * ( l - bass_l );
+			bass_r += 0.016f * ( r - bass_r );
+			l += bass_l * bass_gain;
+			r += bass_r * bass_gain;
+		}
+
+		if( clar_gain > 0.001f )
+		{
+			clar_l += 0.36f * ( l - clar_l );
+			clar_r += 0.36f * ( r - clar_r );
+			l += ( l - clar_l ) * clar_gain;
+			r += ( r - clar_r ) * clar_gain;
+		}
+
+		if( stereo_add > 0.001f )
+		{
+			float mid = 0.5f * ( l + r );
+			float side = 0.5f * ( l - r ) * ( 1.0f + stereo_add );
+			l = mid + side;
+			r = mid - side;
+		}
+
+		if( do_tinnitus )
+		{
+			float muffle = bound( 0.0f, hloe_tinnitus_env * 1.15f, 0.94f );
+			float lp_alpha = 0.055f + ( 1.0f - muffle ) * 0.945f;
+			muffle_l += lp_alpha * ( l - muffle_l );
+			muffle_r += lp_alpha * ( r - muffle_r );
+			l = l * ( 1.0f - muffle ) + muffle_l * muffle;
+			r = r * ( 1.0f - muffle ) + muffle_r * muffle;
+
+			float ring = ( sinf( phase1 ) * 0.65f + sinf( phase2 ) * 0.35f )
+				* ( hloe_tinnitus_env * hloe_tinnitus_env ) * 1250.0f * master_vol * tinn_scale;
+			l += ring;
+			r += ring;
+
+			phase1 += dp1;
+			phase2 += dp2;
+			if( phase1 > 6.2831853f ) phase1 -= 6.2831853f;
+			if( phase2 > 6.2831853f ) phase2 -= 6.2831853f;
+
+			hloe_tinnitus_env -= dt * 0.30f;
+			if( hloe_tinnitus_env <= 0.001f )
+			{
+				hloe_tinnitus_env = 0.0f;
+				do_tinnitus = false;
+			}
+		}
+
+		paint[i].left = CLIP16( (int)l );
+		paint[i].right = CLIP16( (int)r );
+	}
+}
 
 #define S_MakeMixMono( x ) \
 	static void S_MixMono ## x( portable_samplepair_t *pbuf, const int *volume, const void *buf, int num_samples ) \
@@ -567,6 +675,8 @@ void S_PaintChannels( int endtime )
 
 		if( room_channels > 0 || cls.key_dest != key_menu )
 			S_MixBufferWithGain( paintbuffer, roombuffer, num_samples, gain );
+
+		S_HLOE_MasterAudioFX( paintbuffer, num_samples );
 
 		// transfer out according to DMA format
 		S_TransferPaintBuffer( paintbuffer, end );

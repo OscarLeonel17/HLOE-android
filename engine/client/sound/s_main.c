@@ -1,5 +1,5 @@
 /*
-s_main.c - sound engine
+s_main.c - sound engine (HLOE independent channels & audio FX cvars)
 Copyright (C) 2009 Uncle Mike
 
 This program is free software: you can redistribute it and/or modify
@@ -49,13 +49,22 @@ CVAR_DEFINE( s_musicvolume, "MP3Volume", "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, 
 CVAR_DEFINE( s_musicfadetime, "MP3FadeTime", "2.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "background music fade out time in seconds for \"cd fadeout\" command" );
 static CVAR_DEFINE( s_mixahead, "_snd_mixahead", "0.12", FCVAR_FILTERABLE, "how much sound to mix ahead of time" );
 static CVAR_DEFINE_AUTO( s_show, "0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "show playing sounds" );
-CVAR_DEFINE_AUTO( s_lerping, "0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "apply interpolation to sound output" );
+CVAR_DEFINE_AUTO( s_lerping, "1", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "apply interpolation to sound output" );
 static CVAR_DEFINE( s_ambient_level, "ambient_level", "0.3", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "volume of environment noises (water and wind)" );
 static CVAR_DEFINE( s_ambient_fade, "ambient_fade", "1000", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "rate of volume fading when client is moving" );
 CVAR_DEFINE_AUTO( snd_mute_losefocus, "1", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "silence the audio when game window loses focus" );
 CVAR_DEFINE_AUTO( s_test, "0", 0, "engine developer cvar for quick testing new features" );
 CVAR_DEFINE_AUTO( s_samplecount, "0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "sample count (0 for default value)" );
 CVAR_DEFINE_AUTO( s_warn_late_precache, "0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "warn about late precached sounds on client-side" );
+CVAR_DEFINE_AUTO( s_ambient_vol, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "independent ambient sound volume scale" );
+CVAR_DEFINE_AUTO( s_voice_vol, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "independent NPC/VOX voice volume scale" );
+CVAR_DEFINE_AUTO( s_sfx_vol, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "independent SFX volume scale" );
+CVAR_DEFINE_AUTO( s_hloe_bass, "0.35", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "master bass boost (bom bom) for SFX and music" );
+CVAR_DEFINE_AUTO( s_hloe_clarity, "0.30", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "master high-frequency clarity boost for SFX and music" );
+CVAR_DEFINE_AUTO( s_hloe_stereo, "0.35", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "master stereo width enhancer for headphones" );
+CVAR_DEFINE_AUTO( s_hloe_echo, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "enhanced stereo DSP echo/reverb scale" );
+CVAR_DEFINE_AUTO( s_hloe_water_fx, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "depth-aware underwater lowpass & resonance FX" );
+CVAR_DEFINE_AUTO( s_hloe_tinnitus, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "HL2-style explosion ear-ringing & muffled recovery" );
 
 /*
 =============================================================================
@@ -552,6 +561,56 @@ static void S_SpatializeChannel( short *left_vol, short *right_vol, int master_v
 SND_Spatialize
 =================
 */
+static float S_GetCategoryVolumeScale( const channel_t *ch )
+{
+	qboolean is_fvox = ( ch->sfx && !Q_strnicmp( ch->sfx->name, "fvox/", 5 ));
+	qboolean is_voice = ( ch->entchannel == CHAN_VOICE || ( ch->name[0] == '!' && !is_fvox ));
+	qboolean is_ambient = (( ch->sfx && ( !Q_strnicmp( ch->sfx->name, "ambience/", 9 ) || !Q_strnicmp( ch->sfx->name, "ambient/", 8 )))
+		|| ( FBitSet( ch->flags, FL_CHAN_STATIC_SOUND ) && ch->entchannel == CHAN_STATIC ));
+
+	if( is_fvox )
+		return 1.0f; // controlled by suitvolume
+	if( is_voice )
+		return bound( 0.0f, s_voice_vol.value, 2.0f );
+	if( is_ambient )
+		return bound( 0.0f, s_ambient_vol.value, 2.0f );
+	return bound( 0.0f, s_sfx_vol.value, 2.0f );
+}
+
+float S_GetUnderwaterDepth( void )
+{
+	if( !cl.worldmodel || cl.local.waterlevel < 3 )
+		return 0.0f;
+
+	float depth_units = 48.0f;
+	cl_entity_t *water_ent = CL_GetWaterEntity( cl.simorg );
+
+	if( water_ent && water_ent->model )
+	{
+		float top_z = water_ent->curstate.origin[2] + water_ent->model->maxs[2];
+		if( top_z > cl.simorg[2] )
+			depth_units = top_z - cl.simorg[2];
+	}
+	else
+	{
+		vec3_t probe;
+		VectorCopy( cl.simorg, probe );
+		for( int step = 1; step <= 32; step++ )
+		{
+			probe[2] = cl.simorg[2] + (float)( step * 16 );
+			mleaf_t *leaf = Mod_PointInLeaf( probe, cl.worldmodel->nodes, cl.worldmodel );
+			if( !leaf || ( leaf->contents != CONTENTS_WATER && leaf->contents != CONTENTS_SLIME && leaf->contents != CONTENTS_LAVA ))
+			{
+				depth_units = (float)( step * 16 );
+				break;
+			}
+			depth_units = (float)( step * 16 );
+		}
+	}
+
+	return bound( 0.0f, depth_units / 360.0f, 1.0f );
+}
+
 static void SND_Spatialize( channel_t *ch )
 {
 	if( clgame.soundFuncs.pfnS_Spatialize )
@@ -568,6 +627,10 @@ static void SND_Spatialize( channel_t *ch )
 
 		// if playing a word, set volume
 		VOX_SetChanVol( ch );
+
+		float cat_scale = S_GetCategoryVolumeScale( ch );
+		ch->leftvol = (short)( ch->leftvol * cat_scale );
+		ch->rightvol = (short)( ch->rightvol * cat_scale );
 		return;
 	}
 
@@ -601,6 +664,10 @@ static void SND_Spatialize( channel_t *ch )
 
 	// if playing a word, set volume
 	VOX_SetChanVol( ch );
+
+	float cat_scale = S_GetCategoryVolumeScale( ch );
+	ch->leftvol = (short)( ch->leftvol * cat_scale );
+	ch->rightvol = (short)( ch->rightvol * cat_scale );
 }
 
 /*
@@ -1125,7 +1192,7 @@ static void S_UpdateAmbientSounds( void )
 			continue;
 		}
 
-		float vol = s_ambient_level.value * leaf->ambient_sound_level[i];
+		float vol = s_ambient_level.value * bound( 0.0f, s_ambient_vol.value, 2.0f ) * leaf->ambient_sound_level[i];
 		if( vol < 0.0f )
 			vol = 0.0f;
 
@@ -1491,8 +1558,9 @@ void S_StopAllSounds( qboolean ambient )
 
 	S_ClearBuffer ();
 
-	// clear any remaining soundfade
+	// clear any remaining soundfade & concussion tinnitus
 	memset( &soundfade, 0, sizeof( soundfade ));
+	S_TriggerExplosionTinnitus( 0.0f );
 }
 
 /*
@@ -1991,6 +2059,15 @@ qboolean S_Init( void )
 	Cvar_RegisterVariable( &s_test );
 	Cvar_RegisterVariable( &s_samplecount );
 	Cvar_RegisterVariable( &s_warn_late_precache );
+	Cvar_RegisterVariable( &s_ambient_vol );
+	Cvar_RegisterVariable( &s_voice_vol );
+	Cvar_RegisterVariable( &s_sfx_vol );
+	Cvar_RegisterVariable( &s_hloe_bass );
+	Cvar_RegisterVariable( &s_hloe_clarity );
+	Cvar_RegisterVariable( &s_hloe_stereo );
+	Cvar_RegisterVariable( &s_hloe_echo );
+	Cvar_RegisterVariable( &s_hloe_water_fx );
+	Cvar_RegisterVariable( &s_hloe_tinnitus );
 
 	if( Sys_CheckParm( "-nosound" ))
 	{
