@@ -1,5 +1,5 @@
 /*
-gl_rmain.c - renderer main loop
+gl_rmain.c - renderer main loop (HLOE underwater fog & late viewmodel pass)
 Copyright (C) 2010 Uncle Mike
 
 This program is free software: you can redistribute it and/or modify
@@ -769,6 +769,17 @@ static void R_CheckFog( void )
 		RI.fogEnabled = true;
 		RI.fogSkybox = true;
 	}
+
+	if( RI.fogEnabled && !r_potato.value && r_hloe_fx.value && r_hloe_water.value > 0.01f )
+	{
+		float depth = GL_HLOE_GetWaterDepth();
+		float wscale = bound( 0.0f, r_hloe_water.value, 1.5f );
+		float dark = 1.0f - depth * 0.45f * Q_min( wscale, 1.0f );
+		RI.fogColor[0] *= dark * 0.85f;
+		RI.fogColor[1] *= dark * 0.95f;
+		RI.fogColor[2] *= dark;
+		RI.fogDensity *= ( 1.0f + depth * 0.55f * wscale );
+	}
 }
 
 /*
@@ -966,7 +977,7 @@ static void R_DrawEntitiesOnList( void )
 
 	pglDisable( GL_BLEND );	// Trinity Render issues
 
-	if( !FBitSet( RI.rvp.flags, RF_ONLY_CLIENTDRAW ))
+	if( !FBitSet( RI.rvp.flags, RF_ONLY_CLIENTDRAW ) && !tr.hloe_late_viewmodel )
 		R_DrawViewModel();
 	gEngfuncs.CL_ExtraUpdate();
 
@@ -980,6 +991,38 @@ R_RenderScene
 R_SetupRefParams must be called right before
 ================
 */
+void R_DrawLateViewModelPass( int width, int height )
+{
+	int x = RI.rvp.viewport[0] * width / gpGlobals->width;
+	int x2 = (( RI.rvp.viewport[0] + RI.rvp.viewport[2] ) * width + gpGlobals->width - 1 ) / gpGlobals->width;
+	int y = height - RI.rvp.viewport[1] * height / gpGlobals->height;
+	int y2 = height - (( RI.rvp.viewport[1] + RI.rvp.viewport[3] ) * height + gpGlobals->height - 1 ) / gpGlobals->height;
+
+	if( tr.rotation & 1 )
+		pglViewport( y2, x, y - y2, x2 - x );
+	else pglViewport( x, y2, x2 - x, y - y2 );
+
+	pglMatrixMode( GL_PROJECTION );
+	GL_LoadMatrix( RI.projectionMatrix );
+
+	pglMatrixMode( GL_MODELVIEW );
+	GL_LoadMatrix( RI.worldviewMatrix );
+
+	GL_Cull( GL_FRONT );
+	pglEnable( GL_DEPTH_TEST );
+	pglDepthMask( GL_TRUE );
+	pglClear( GL_DEPTH_BUFFER_BIT );
+	pglDisable( GL_BLEND );
+	pglDisable( GL_ALPHA_TEST );
+	pglColor4f( 1.0f, 1.0f, 1.0f, 1.0f );
+
+	R_DrawViewModel();
+
+	pglDisable( GL_DEPTH_TEST );
+	pglDepthMask( GL_FALSE );
+	GL_Cull( GL_NONE );
+}
+
 void R_RenderScene( void )
 {
 	if( !WORLDMODEL && FBitSet( RI.rvp.flags, RF_DRAW_WORLD ))

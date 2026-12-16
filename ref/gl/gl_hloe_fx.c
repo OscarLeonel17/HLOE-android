@@ -1,5 +1,5 @@
 /*
-gl_hloe_fx.c - Half-Life: Opposing Effect visual FX & potato mode
+gl_hloe_fx.c - Half-Life: Oscars' Edition post-process & flashlight state
 Copyright (C) 2026 OscarLeonel17
 
 This program is free software: you can redistribute it and/or modify
@@ -9,14 +9,21 @@ the Free Software Foundation, either version 3 of the License, or
 */
 
 #include "gl_local.h"
+#include "studio.h"
 
-CVAR_DEFINE_AUTO( r_hloe_fx, "1", FCVAR_GLCONFIG, "enable HL2 flashlight cone, subtle motion blur, bloom and color boost" );
-CVAR_DEFINE_AUTO( r_hloe_flashlight, "1", FCVAR_GLCONFIG, "enable HL2-style projected flashlight cone when r_hloe_fx is 1" );
+CVAR_DEFINE_AUTO( r_hloe_fx, "1", FCVAR_GLCONFIG, "enable HLOE post-process effects (bloom, tonemap, blur, underwater FX)" );
+CVAR_DEFINE_AUTO( r_hloe_flashlight, "1", FCVAR_GLCONFIG, "enable HL2-style projected flashlight cone independently of potato mode" );
 CVAR_DEFINE_AUTO( r_hloe_blur, "1.0", FCVAR_GLCONFIG, "subtle rotational motion blur strength when r_hloe_fx is 1" );
 CVAR_DEFINE_AUTO( r_hloe_contrast, "1.08", FCVAR_GLCONFIG, "subtle contrast boost when r_hloe_fx is 1" );
 CVAR_DEFINE_AUTO( r_hloe_saturation, "1.12", FCVAR_GLCONFIG, "subtle saturation boost when r_hloe_fx is 1" );
 CVAR_DEFINE_AUTO( r_hloe_bloom, "0.75", FCVAR_GLCONFIG, "bloom glow intensity when r_hloe_fx is 1 (0 = off)" );
 CVAR_DEFINE_AUTO( r_hloe_bloom_threshold, "0.72", FCVAR_GLCONFIG, "brightness threshold for bloom glow (0.1 to 0.98)" );
+CVAR_DEFINE_AUTO( r_hloe_sky_bloom, "0.85", FCVAR_GLCONFIG, "MetaRenderer-style skybox bloom intensity (0 = off)" );
+CVAR_DEFINE_AUTO( r_hloe_tonemap, "0.85", FCVAR_GLCONFIG, "GTA-style dark shadow & highlight contrast curve (0 = off)" );
+CVAR_DEFINE_AUTO( r_hloe_water, "1.0", FCVAR_GLCONFIG, "underwater waves, depth darkening and surface shimmer (0 = off)" );
+CVAR_DEFINE_AUTO( r_hloe_vm_light, "1.0", FCVAR_GLCONFIG, "natural first-person arms & weapon lighting reaction (0 = vanilla)" );
+CVAR_DEFINE_AUTO( r_hloe_exp_blur, "1.0", FCVAR_GLCONFIG, "explosion concussion radial blur strength (0 = off)" );
+CVAR_DEFINE_AUTO( r_hloe_aim_blur, "0.0", FCVAR_GLCONFIG, "blur world background during reload/zoom while keeping weapon sharp" );
 CVAR_DEFINE_AUTO( r_hloe_dlight_boost, "1.35", FCVAR_GLCONFIG, "dynamic light brightness boost when r_hloe_fx is 1 (1.0 = normal)" );
 CVAR_DEFINE_AUTO( r_potato, "0", FCVAR_GLCONFIG, "potato mode: disable FX and drop filtering/dynamic lights for maximum FPS" );
 
@@ -34,6 +41,12 @@ void GL_HLOE_InitCvars( void )
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_saturation );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_bloom );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_bloom_threshold );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_sky_bloom );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_tonemap );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_water );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_vm_light );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_exp_blur );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_aim_blur );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_dlight_boost );
 	gEngfuncs.Cvar_RegisterVariable( &r_potato );
 }
@@ -44,6 +57,12 @@ qboolean GL_HLOE_PostProcessActive( void )
 		return false;
 
 	if( r_hloe_blur.value > 0.0f )
+		return true;
+
+	if( r_hloe_tonemap.value > 0.01f || r_hloe_water.value > 0.01f )
+		return true;
+
+	if( r_hloe_exp_blur.value > 0.01f || r_hloe_aim_blur.value > 0.01f )
 		return true;
 
 	if( fabs( r_hloe_contrast.value - 1.0f ) > 0.001f )
@@ -69,6 +88,11 @@ float GL_HLOE_DlightScale( void )
 		return 1.0f;
 
 	return bound( 0.2f, r_hloe_dlight_boost.value, 4.0f );
+}
+
+float GL_HLOE_GetWaterDepth( void )
+{
+	return tr.hloe_water_active ? tr.hloe_water_depth : 0.0f;
 }
 
 void GL_HLOE_CheckCvars( void )
@@ -182,6 +206,120 @@ static void GL_HLOE_UpdateMotionBlur( void )
 	}
 }
 
+static void GL_HLOE_UpdateExplosionAndAimBlur( void )
+{
+	static cvar_t *cl_exp_hit = NULL;
+	static float exp_timer = 0.0f;
+	static float aim_smooth = 0.0f;
+	float dt = (float)tr.frametime;
+
+	if( dt < 0.0f || dt > 0.25f )
+		dt = 0.016f;
+
+	if( !cl_exp_hit )
+		cl_exp_hit = gEngfuncs.pfnGetCvarPointer( "cl_hloe_exp_hit" );
+
+	if( cl_exp_hit && cl_exp_hit->value > 0.001f )
+	{
+		float hit = bound( 0.0f, cl_exp_hit->value, 1.0f );
+		if( hit > exp_timer )
+			exp_timer = hit;
+		gEngfuncs.Cvar_SetValue( "cl_hloe_exp_hit", 0.0f );
+	}
+
+	if( exp_timer > 0.0f )
+	{
+		exp_timer -= dt * 0.45f;
+		if( exp_timer < 0.0f )
+			exp_timer = 0.0f;
+	}
+
+	if( r_potato.value || !r_hloe_fx.value || r_hloe_exp_blur.value <= 0.01f )
+		tr.hloe_exp_blur = 0.0f;
+	else
+		tr.hloe_exp_blur = bound( 0.0f, exp_timer * exp_timer * 1.15f * r_hloe_exp_blur.value, 2.0f );
+
+	// Reload / Aim background blur (only when enabled by user and render targets are active)
+	qboolean want_aim = false;
+	if( !r_potato.value && r_hloe_fx.value && r_hloe_aim_blur.value > 0.01f && !ENGINE_GET_PARM( PARM_THIRDPERSON ) && ENGINE_GET_PARM( PARM_LOCAL_HEALTH ) > 0 )
+	{
+		if( RI.rvp.fov_x > 1.0f && RI.rvp.fov_x < 75.0f )
+			want_aim = true;
+		else if( tr.viewent && tr.viewent->model && tr.viewent->model->type == mod_studio )
+		{
+			studiohdr_t *phdr = (studiohdr_t *)gEngfuncs.Mod_Extradata( mod_studio, tr.viewent->model );
+			int seq = tr.viewent->curstate.sequence;
+			if( phdr && seq >= 0 && seq < phdr->numseq )
+			{
+				mstudioseqdesc_t *pseq = (mstudioseqdesc_t *)((byte *)phdr + phdr->seqindex) + seq;
+				if( Q_stristr( pseq->label, "reload" ) || Q_stristr( pseq->label, "insert" ))
+					want_aim = true;
+			}
+		}
+	}
+
+	float aim_target = want_aim ? bound( 0.0f, r_hloe_aim_blur.value * 0.65f, 1.5f ) : 0.0f;
+	aim_smooth += ( aim_target - aim_smooth ) * bound( 0.0f, dt * 8.0f, 1.0f );
+	if( aim_smooth < 0.005f )
+		aim_smooth = 0.0f;
+
+	tr.hloe_aim_blur = aim_smooth;
+	tr.hloe_late_viewmodel = ( aim_smooth > 0.01f && GL_RenderTargetsActive() );
+}
+
+static void GL_HLOE_UpdateUnderwater( void )
+{
+	if( r_potato.value || !r_hloe_fx.value || r_hloe_water.value <= 0.01f || !WORLDMODEL )
+	{
+		tr.hloe_water_active = false;
+		tr.hloe_water_depth = 0.0f;
+		tr.hloe_water_lookup = 0.0f;
+		return;
+	}
+
+	int wl = RI.cached_waterlevel;
+	if( wl < 3 )
+		wl = ENGINE_GET_PARM( PARM_WATER_LEVEL );
+
+	if( wl < 3 )
+	{
+		tr.hloe_water_active = false;
+		tr.hloe_water_depth = 0.0f;
+		tr.hloe_water_lookup = 0.0f;
+		return;
+	}
+
+	float depth_units = 48.0f;
+	cl_entity_t *water_ent = gEngfuncs.CL_GetWaterEntity( RI.rvp.vieworigin );
+
+	if( water_ent && water_ent->model )
+	{
+		float top_z = water_ent->curstate.origin[2] + water_ent->model->maxs[2];
+		if( top_z > RI.rvp.vieworigin[2] )
+			depth_units = top_z - RI.rvp.vieworigin[2];
+	}
+	else
+	{
+		vec3_t probe;
+		VectorCopy( RI.rvp.vieworigin, probe );
+		for( int step = 1; step <= 32; step++ )
+		{
+			probe[2] = RI.rvp.vieworigin[2] + (float)( step * 16 );
+			mleaf_t *leaf = gEngfuncs.Mod_PointInLeaf( probe, WORLDMODEL->nodes, WORLDMODEL );
+			if( !leaf || ( leaf->contents != CONTENTS_WATER && leaf->contents != CONTENTS_SLIME && leaf->contents != CONTENTS_LAVA ))
+			{
+				depth_units = (float)( step * 16 );
+				break;
+			}
+			depth_units = (float)( step * 16 );
+		}
+	}
+
+	tr.hloe_water_active = true;
+	tr.hloe_water_depth = bound( 0.0f, depth_units / 360.0f, 1.0f );
+	tr.hloe_water_lookup = bound( 0.0f, RI.vforward[2], 1.0f );
+}
+
 static qboolean GL_HLOE_IsLocalFlashlightDlight( const dlight_t *dl, int local_key )
 {
 	if( dl->die < gp_cl->time || dl->radius <= 0.0f )
@@ -210,9 +348,20 @@ void GL_HLOE_BeginScene( void )
 	hloe_suppressed_count = 0;
 
 	if( FBitSet( RI.rvp.flags, RF_DRAW_WORLD ) && !FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ))
+	{
 		GL_HLOE_UpdateMotionBlur();
+		GL_HLOE_UpdateExplosionAndAimBlur();
+		GL_HLOE_UpdateUnderwater();
+		tr.hloe_sky_tag = ( GL_HLOE_BloomActive() && r_hloe_sky_bloom.value > 0.01f );
+	}
+	else
+	{
+		tr.hloe_late_viewmodel = false;
+		tr.hloe_sky_tag = false;
+	}
 
-	if( !FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ) && !r_potato.value && r_hloe_fx.value && r_hloe_flashlight.value && CL_IsViewEntityLocalPlayer( ))
+	// Decoupled from r_potato / r_hloe_fx so user can enable HL2 flashlight even in Potato Mode
+	if( !FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ) && r_hloe_flashlight.value && CL_IsViewEntityLocalPlayer( ))
 	{
 		int local_key = gp_cl->playernum + 1;
 		cl_entity_t *local_player = CL_GetEntityByIndex( local_key );
@@ -238,6 +387,8 @@ void GL_HLOE_BeginScene( void )
 	}
 
 	tr.hloe_flashlight_active = use_flashlight;
+	if( FBitSet( RI.rvp.flags, RF_DRAW_WORLD ) && !FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ))
+		tr.hloe_late_flashlight = use_flashlight;
 	GL2_SetFlashlightMode( 0, 0.0f );
 }
 

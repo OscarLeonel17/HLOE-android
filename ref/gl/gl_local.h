@@ -1,5 +1,5 @@
 /*
-gl_local.h - renderer local declarations
+gl_local.h - renderer local declarations (HLOE extended state)
 Copyright (C) 2010 Uncle Mike
 
 This program is free software: you can redistribute it and/or modify
@@ -41,6 +41,8 @@ void VGL_ShimEndFrame( void );
 static inline void GL2_SetFlashlightMode( int mode, float intensity ) { (void)mode; (void)intensity; }
 static inline void GL2_SetPostFX( float blur_x, float blur_y, float contrast, float saturation ) { (void)blur_x; (void)blur_y; (void)contrast; (void)saturation; }
 static inline void GL2_SetBloomPass( int mode, float p1, float p2, float p3 ) { (void)mode; (void)p1; (void)p2; (void)p3; }
+static inline void GL2_SetHloeExtra( float p0, float p1, float p2, float p3 ) { (void)p0; (void)p1; (void)p2; (void)p3; }
+static inline void GL2_SetWaterFX( float intensity, float depth, float time, float look_up ) { (void)intensity; (void)depth; (void)time; (void)look_up; }
 #endif
 #if XASH_PS4
 #include "gnm_shim/gnm_shim.h"
@@ -276,8 +278,16 @@ typedef struct
 	gl_rendertargets_t targets;
 
 	qboolean hloe_flashlight_active;
+	qboolean hloe_late_flashlight;
+	qboolean hloe_late_viewmodel;
+	qboolean hloe_sky_tag;
+	qboolean hloe_water_active;
 	float hloe_blur_x;
 	float hloe_blur_y;
+	float hloe_exp_blur;
+	float hloe_aim_blur;
+	float hloe_water_depth;
+	float hloe_water_lookup;
 } gl_globals_t;
 
 typedef struct
@@ -837,15 +847,23 @@ extern convar_t r_hloe_contrast;
 extern convar_t r_hloe_saturation;
 extern convar_t r_hloe_bloom;
 extern convar_t r_hloe_bloom_threshold;
+extern convar_t r_hloe_sky_bloom;
+extern convar_t r_hloe_tonemap;
+extern convar_t r_hloe_water;
+extern convar_t r_hloe_vm_light;
+extern convar_t r_hloe_exp_blur;
+extern convar_t r_hloe_aim_blur;
 extern convar_t r_hloe_dlight_boost;
 extern convar_t r_potato;
 void GL_HLOE_InitCvars( void );
 qboolean GL_HLOE_PostProcessActive( void );
 qboolean GL_HLOE_BloomActive( void );
 float GL_HLOE_DlightScale( void );
+float GL_HLOE_GetWaterDepth( void );
 void GL_HLOE_CheckCvars( void );
 void GL_HLOE_BeginScene( void );
 void GL_HLOE_EndScene( void );
+void R_DrawLateViewModelPass( int width, int height );
 
 //
 // engine shared convars

@@ -1,5 +1,5 @@
 /*
-gl_fbo.c - offscreen render targets
+gl_fbo.c - offscreen render targets and HLOE post-processing passes
 Copyright (C) 2026 Alibek Omarov
 
 This program is free software: you can redistribute it and/or modify
@@ -400,14 +400,18 @@ void GL_BindScreenTarget( void )
 		if( bloom )
 		{
 			float thresh = bound( 0.1f, r_hloe_bloom_threshold.value, 0.98f );
+			float sky_bloom = ( !r_potato.value && r_hloe_fx.value ) ? bound( 0.0f, r_hloe_sky_bloom.value, 2.0f ) : 0.0f;
 
 			GL2_SetFlashlightMode( 0, 0.0f );
 			GL2_SetPostFX( 0.0f, 0.0f, 1.0f, 1.0f );
+			GL2_SetWaterFX( 0.0f, 0.0f, 0.0f, 0.0f );
+			GL2_SetHloeExtra( sky_bloom, 1.0f, 0.0f, 0.0f );
 
 			GL2_SetBloomPass( 1, thresh, 1.0f / tr.targets.scene.width, 1.0f / tr.targets.scene.height );
 			pglBindFramebuffer( GL_FRAMEBUFFER, tr.targets.bloom0.fbo );
 			GL_DrawTargetQuad( &tr.targets.scene, 0, 0, tr.targets.bloom0.width, tr.targets.bloom0.height, GL_LINEAR, false );
 
+			GL2_SetHloeExtra( 0.0f, 0.0f, 0.0f, 0.0f );
 			GL2_SetBloomPass( 2, 1.5f / tr.targets.bloom0.width, 0.0f, 0.0f );
 			pglBindFramebuffer( GL_FRAMEBUFFER, tr.targets.bloom1.fbo );
 			GL_DrawTargetQuad( &tr.targets.bloom0, 0, 0, tr.targets.bloom1.width, tr.targets.bloom1.height, GL_LINEAR, false );
@@ -419,11 +423,20 @@ void GL_BindScreenTarget( void )
 
 		if( postfx || bloom )
 		{
+			float tonemap = ( !r_potato.value && r_hloe_fx.value ) ? bound( 0.0f, r_hloe_tonemap.value, 2.0f ) : 0.0f;
+			float radial = ( !r_potato.value && r_hloe_fx.value ) ? bound( 0.0f, tr.hloe_exp_blur + tr.hloe_aim_blur, 2.5f ) : 0.0f;
+			float water_int = tr.hloe_water_active ? bound( 0.0f, r_hloe_water.value, 2.0f ) : 0.0f;
+
 			GL2_SetFlashlightMode( 0, 0.0f );
 			GL2_SetBloomPass( 0, 0.0f, 0.0f, 0.0f );
 			GL2_SetPostFX( tr.hloe_blur_x, tr.hloe_blur_y, r_hloe_contrast.value, r_hloe_saturation.value );
+			GL2_SetHloeExtra( 0.0f, 0.0f, tonemap, 1.0f + radial );
+			GL2_SetWaterFX( water_int, tr.hloe_water_depth, (float)gp_cl->time, tr.hloe_water_lookup );
 			pglBindFramebuffer( GL_FRAMEBUFFER, screen->fbo );
 			GL_DrawTargetQuad( &tr.targets.scene, 0, 0, screen->width, screen->height, filter, false );
+
+			GL2_SetWaterFX( 0.0f, 0.0f, 0.0f, 0.0f );
+			GL2_SetHloeExtra( 0.0f, 0.0f, 0.0f, 0.0f );
 
 			if( bloom )
 			{
@@ -443,6 +456,16 @@ void GL_BindScreenTarget( void )
 		{
 			pglBindFramebuffer( GL_FRAMEBUFFER, screen->fbo );
 			GL_DrawTargetQuad( &tr.targets.scene, 0, 0, screen->width, screen->height, filter, false );
+		}
+
+		if( tr.hloe_late_viewmodel )
+		{
+			pglBindFramebuffer( GL_FRAMEBUFFER, screen->fbo );
+			tr.hloe_flashlight_active = tr.hloe_late_flashlight;
+			R_DrawLateViewModelPass( screen->width, screen->height );
+			tr.hloe_flashlight_active = false;
+			tr.hloe_late_viewmodel = false;
+			GL2_SetFlashlightMode( 0, 0.0f );
 		}
 
 		glState.sceneTargetDrawn = false;

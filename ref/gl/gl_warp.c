@@ -1,5 +1,5 @@
 /*
-gl_warp.c - sky and water polygons
+gl_warp.c - sky and water polygons (HLOE sky bloom tagging)
 Copyright (C) 2010 Uncle Mike
 
 This program is free software: you can redistribute it and/or modify
@@ -312,6 +312,9 @@ void R_DrawSkyBox( void )
 	pglDisable( GL_ALPHA_TEST );
 	pglTexEnvi( GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE );
 
+	if( tr.hloe_sky_tag )
+		GL2_SetHloeExtra( 1.0f, 0.0f, 0.0f, 0.0f );
+
 	for( int i = 0; i < SKYBOX_MAX_SIDES; i++ )
 	{
 		if( RI.skyMins[0][i] >= RI.skyMaxs[0][i] || RI.skyMins[1][i] >= RI.skyMaxs[1][i] )
@@ -328,6 +331,9 @@ void R_DrawSkyBox( void )
 		MakeSkyVec( RI.skyMaxs[0][i], RI.skyMins[1][i], i );
 		pglEnd();
 	}
+
+	if( tr.hloe_sky_tag )
+		GL2_SetHloeExtra( 0.0f, 0.0f, 0.0f, 0.0f );
 
 	if( !RI.fogSkybox )
 		R_AllowFog( true );
