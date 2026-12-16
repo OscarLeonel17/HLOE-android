@@ -5,6 +5,10 @@ export JAVA_HOME=$GITHUB_WORKSPACE/java
 export ANDROID_HOME=$GITHUB_WORKSPACE/sdk
 export PATH=$PATH:$JAVA_HOME/bin:$ANDROID_HOME/tools:$ANDROID_HOME/tools/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/tools/bin
 
+if [ -d "scripts/hloe_menu" ]; then
+	cp -f scripts/hloe_menu/*.cpp 3rdparty/mainui/menus/ || exit 1
+fi
+
 pushd android || exit 1
 
 ./gradlew assembleContinuous --no-daemon || exit 1
@@ -15,4 +19,3 @@ mkdir -p artifacts/
 
 mv android/app/build/outputs/apk/continuous/app-continuous.apk artifacts/xash3d-fwgs-android.apk
 tar -cJvf artifacts/xash3d-fwgs-android-mappings.tar.zst -C android/app/build/outputs/mapping/continuous '.'
-
