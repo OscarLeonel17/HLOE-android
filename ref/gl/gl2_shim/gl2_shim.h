@@ -25,3 +25,5 @@ void GL2_ShimEndFrame( void );
 void GL2_SetFlashlightMode( int mode, float intensity );
 void GL2_SetPostFX( float blur_x, float blur_y, float contrast, float saturation );
 void GL2_SetBloomPass( int mode, float p1, float p2, float p3 );
+void GL2_SetHloeExtra( float p0, float p1, float p2, float p3 );
+void GL2_SetWaterFX( float intensity, float depth, float time, float look_up );

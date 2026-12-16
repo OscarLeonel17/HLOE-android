@@ -1,5 +1,5 @@
 /*
-gl2_shim.c - GL CORE/ES2+ FFP emulation
+gl2_shim.c - GL CORE/ES2+ FFP emulation (HLOE extended uniforms)
 Copyright (C) 2023 mittorn, fgsfds
 
 This program is free software: you can redistribute it and/or modify
@@ -35,7 +35,7 @@ Limitations:
 #if !XASH_GL_STATIC
 #include "gl2_shim.h"
 
-#define MAX_SHADERLEN 8192
+#define MAX_SHADERLEN 12288
 // increase this when adding more attributes
 #define MAX_PROGS 32
 // must be LESS GL2_MAX_VERTS
@@ -74,6 +74,8 @@ typedef struct
 	GLint uflashlight;
 	GLint upostfx;
 	GLint ubloom;
+	GLint uhloe_extra;
+	GLint uwater_fx;
 	GLuint *vao_begin;
 } gl2wrap_prog_t;
 
@@ -103,6 +105,8 @@ static struct
 	GLfloat flashlight[4]; // x = mode, y = intensity
 	GLfloat postfx[4];     // x = blur_x, y = blur_y, z = contrast, w = saturation
 	GLfloat bloom[4];      // x = mode, y,z,w = params
+	GLfloat hloe_extra[4]; // x = sky_tag/sky_bloom, y = gain, z = tonemap, w = screen_flag + radial_blur
+	GLfloat water_fx[4];   // x = intensity, y = depth, z = time, w = look_up
 	GLfloat alpharef;
 	gl2wrap_prog_t progs[MAX_PROGS];
 	gl2wrap_prog_t *cur_prog;
@@ -378,6 +382,8 @@ static gl2wrap_prog_t *GL2_GetProg( const GLuint flags )
 	prog->uflashlight = pglGetUniformLocationARB( glprog, "uFlashlight" );
 	prog->upostfx     = pglGetUniformLocationARB( glprog, "uPostFX" );
 	prog->ubloom      = pglGetUniformLocationARB( glprog, "uBloom" );
+	prog->uhloe_extra = pglGetUniformLocationARB( glprog, "uHloeExtra" );
+	prog->uwater_fx   = pglGetUniformLocationARB( glprog, "uWaterFX" );
 
 	if( gl2wrap_config.vao_mandatory )
 	{
@@ -444,6 +450,10 @@ static gl2wrap_prog_t *GL2_SetProg( const GLuint flags )
 				pglUniform4fvARB( prog->upostfx, 1, gl2wrap.postfx );
 			if( prog->ubloom >= 0 )
 				pglUniform4fvARB( prog->ubloom, 1, gl2wrap.bloom );
+			if( prog->uhloe_extra >= 0 )
+				pglUniform4fvARB( prog->uhloe_extra, 1, gl2wrap.hloe_extra );
+			if( prog->uwater_fx >= 0 )
+				pglUniform4fvARB( prog->uwater_fx, 1, gl2wrap.water_fx );
 			gl2wrap.uchanged = GL_FALSE;
 		}
 		GL2_UpdateMVP( prog );
@@ -1942,6 +1952,38 @@ void GL2_SetBloomPass( int mode, float p1, float p2, float p3 )
 		gl2wrap.bloom[1] = p1;
 		gl2wrap.bloom[2] = p2;
 		gl2wrap.bloom[3] = p3;
+		gl2wrap.uchanged = GL_TRUE;
+	}
+}
+
+void GL2_SetHloeExtra( float p0, float p1, float p2, float p3 )
+{
+	if( !gl2wrap_init )
+		return;
+
+	if( gl2wrap.hloe_extra[0] != p0 || gl2wrap.hloe_extra[1] != p1 ||
+		gl2wrap.hloe_extra[2] != p2 || gl2wrap.hloe_extra[3] != p3 )
+	{
+		gl2wrap.hloe_extra[0] = p0;
+		gl2wrap.hloe_extra[1] = p1;
+		gl2wrap.hloe_extra[2] = p2;
+		gl2wrap.hloe_extra[3] = p3;
+		gl2wrap.uchanged = GL_TRUE;
+	}
+}
+
+void GL2_SetWaterFX( float intensity, float depth, float time, float look_up )
+{
+	if( !gl2wrap_init )
+		return;
+
+	if( gl2wrap.water_fx[0] != intensity || gl2wrap.water_fx[1] != depth ||
+		gl2wrap.water_fx[2] != time || gl2wrap.water_fx[3] != look_up )
+	{
+		gl2wrap.water_fx[0] = intensity;
+		gl2wrap.water_fx[1] = depth;
+		gl2wrap.water_fx[2] = time;
+		gl2wrap.water_fx[3] = look_up;
 		gl2wrap.uchanged = GL_TRUE;
 	}
 }
