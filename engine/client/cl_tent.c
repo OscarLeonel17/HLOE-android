@@ -44,6 +44,7 @@ static model_t *cl_sprite_ricochet = NULL;
 static model_t *cl_sprite_glow = NULL;
 model_t        *cl_sprite_dot = NULL;
 model_t        *cl_sprite_shell = NULL;
+static CVAR_DEFINE_AUTO( cl_hloe_exp_hit, "0", 0, "internal HLOE explosion concussion intensity" );
 
 static const char *const cl_default_sprites[] =
 {
@@ -187,6 +188,8 @@ static void CL_ClearTempEnts( void )
 	cl_tempents[GI->max_tents-1].next = NULL;
 	cl_free_tents = cl_tempents;
 	cl_active_tents = NULL;
+	Cvar_DirectSetValue( &cl_hloe_exp_hit, 0.0f );
+	S_TriggerExplosionTinnitus( 0.0f );
 }
 
 /*
@@ -197,13 +200,13 @@ CL_InitTempents
 */
 void CL_InitTempEnts( void )
 {
+	Cvar_RegisterVariable( &cl_hloe_exp_hit );
 	cl_tempents = Mem_Calloc( cls.mempool, sizeof( TEMPENTITY ) * GI->max_tents );
 	CL_ClearTempEnts();
 
 	// load tempent sprites (glowshell, muzzleflashes etc)
 	CL_LoadClientSprites ();
 }
-
 /*
 ================
 CL_FreeTempEnts
@@ -1616,6 +1619,21 @@ void GAME_EXPORT R_Explosion( vec3_t pos, int model, float scale, float framerat
 		{
 			sound_t hSound = S_RegisterSound( name );
 			S_StartSound( pos, 0, CHAN_STATIC, hSound, VOL_NORM, 0.3f, PITCH_NORM, 0 );
+		}
+	}
+
+	{
+		vec3_t diff;
+		float dist, hit;
+		VectorSubtract( pos, cl.simorg, diff );
+		dist = VectorLength( diff );
+		if( dist < 420.0f )
+		{
+			hit = bound( 0.0f, 1.0f - ( dist / 420.0f ), 1.0f );
+			hit = hit * hit * 0.65f + hit * 0.35f;
+			if( hit > cl_hloe_exp_hit.value )
+				Cvar_DirectSetValue( &cl_hloe_exp_hit, hit );
+			S_TriggerExplosionTinnitus( hit );
 		}
 	}
 }
