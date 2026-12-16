@@ -58,6 +58,17 @@ extern convar_t s_samplecount;
 extern convar_t s_warn_late_precache;
 extern convar_t snd_mute_losefocus;
 
+// HLOE Audio Enhancements
+extern convar_t s_ambient_vol;
+extern convar_t s_voice_vol;
+extern convar_t s_sfx_vol;
+extern convar_t s_hloe_bass;
+extern convar_t s_hloe_clarity;
+extern convar_t s_hloe_stereo;
+extern convar_t s_hloe_echo;
+extern convar_t s_hloe_water_fx;
+extern convar_t s_hloe_tinnitus;
+
 wavdata_t *S_LoadSound( sfx_t *sfx );
 float S_GetMasterVolume( void );
 float S_GetMusicVolume( void );
@@ -67,12 +78,14 @@ float S_GetMusicVolume( void );
 //
 int S_RetrieveAudioSamples( const wavdata_t *source, const void **output_buffer, int start_position, int num_samples, qboolean enable_looping );
 void S_FreeChannel( channel_t *ch );
+float S_GetUnderwaterDepth( void );
 
 //
 // s_mix.c
 //
 void S_ClearBuffers( int num_samples );
 void S_PaintChannels( int endtime );
+void S_TriggerExplosionTinnitus( float strength );
 
 // s_load.c
 static inline qboolean S_TestSoundChar( const char *pch, char c )
@@ -98,26 +111,6 @@ void SX_Init( void );
 void SX_Free( void );
 void SX_RoomFX( portable_samplepair_t *paint, int num_samples );
 void SX_ClearState( void );
-
-qboolean S_Init( void );
-qboolean S_InitSoundAPI( void );
-void S_Shutdown( void );
-void S_SoundList_f( void );
-void S_SoundInfo_f( void );
-
-struct ref_viewpass_s;
-channel_t *SND_PickDynamicChannel( int entnum, int channel, sfx_t *sfx, qboolean *ignore );
-channel_t *SND_PickStaticChannel( const vec3_t pos, sfx_t *sfx );
-int S_GetCurrentStaticSounds( soundlist_t *pout, int size );
-int S_GetCurrentDynamicSounds( soundlist_t *pout, int size );
-sfx_t *S_GetSfxByHandle( sound_t handle );
-rawchan_t *S_FindRawChannel( int entnum, qboolean create );
-uint S_RawSamplesStereo( portable_samplepair_t *rawsamples, uint rawend, uint max_samples, uint samples, uint rate, word width, word channels, const byte *data );
-void S_RawEntSamples( int entnum, uint samples, uint rate, word width, word channels, const byte *data, int snd_vol, float attn );
-void S_StopSound( int entnum, int channel, const char *soundname );
-void S_UpdateFrame( struct ref_viewpass_s *rvp );
-void S_StopAllSounds( qboolean ambient );
-void S_FreeSounds( void );
 
 //
 // s_mouth.c
