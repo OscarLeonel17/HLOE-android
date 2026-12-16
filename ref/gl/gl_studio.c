@@ -1305,15 +1305,65 @@ static void R_StudioSetupLighting( alight_t *plight )
 	g_studio.ambientlight = plight->ambientlight;
 	g_studio.shadelight = plight->shadelight;
 	VectorCopy( plight->plightvec, g_studio.lightvec );
+	VectorCopy( plight->color, g_studio.lightcolor );
+
+	if( RI.currententity == tr.viewent && !r_potato.value && r_hloe_fx.value && r_hloe_vm_light.value > 0.01f )
+	{
+		static qboolean vm_init = false;
+		static float vm_amb = 0.0f, vm_shade = 0.0f;
+		static vec3_t vm_col = { 1.0f, 1.0f, 1.0f };
+		colorVec lp = R_LightPoint( gp_cl->simorg );
+		float strength = bound( 0.0f, r_hloe_vm_light.value, 2.0f );
+		float luma = ( lp.r + lp.g + lp.b ) * ( 1.0f / 3.0f );
+		float target_amb = bound( 10.0f, luma * 0.72f, 165.0f );
+		float target_shade = bound( 6.0f, luma * 0.52f, 140.0f );
+		vec3_t target_col;
+
+		target_col[0] = bound( 0.15f, lp.r / 255.0f, 1.0f );
+		target_col[1] = bound( 0.15f, lp.g / 255.0f, 1.0f );
+		target_col[2] = bound( 0.15f, lp.b / 255.0f, 1.0f );
+
+		if( tr.hloe_flashlight_active )
+		{
+			target_amb = Q_min( 185.0f, target_amb + 26.0f );
+			target_shade = Q_min( 155.0f, target_shade + 22.0f );
+			target_col[0] = target_col[0] * 0.65f + 0.35f * 1.00f;
+			target_col[1] = target_col[1] * 0.65f + 0.35f * 0.96f;
+			target_col[2] = target_col[2] * 0.65f + 0.35f * 0.88f;
+		}
+
+		float dt = (float)tr.frametime;
+		if( !vm_init || dt <= 0.0f || dt > 0.25f )
+		{
+			vm_amb = target_amb;
+			vm_shade = target_shade;
+			VectorCopy( target_col, vm_col );
+			vm_init = true;
+		}
+		else
+		{
+			float lerp = bound( 0.0f, dt * 8.0f, 1.0f );
+			vm_amb += ( target_amb - vm_amb ) * lerp;
+			vm_shade += ( target_shade - vm_shade ) * lerp;
+			vm_col[0] += ( target_col[0] - vm_col[0] ) * lerp;
+			vm_col[1] += ( target_col[1] - vm_col[1] ) * lerp;
+			vm_col[2] += ( target_col[2] - vm_col[2] ) * lerp;
+		}
+
+		float blend = Q_min( strength, 1.0f );
+		float boost = ( strength > 1.0f ) ? ( 1.0f + ( strength - 1.0f ) * 0.35f ) : 1.0f;
+		g_studio.ambientlight = ( plight->ambientlight * ( 1.0f - blend ) + vm_amb * blend ) * boost;
+		g_studio.shadelight = ( plight->shadelight * ( 1.0f - blend ) + vm_shade * blend ) * boost;
+		g_studio.lightcolor[0] = plight->color[0] * ( 1.0f - blend ) + vm_col[0] * blend;
+		g_studio.lightcolor[1] = plight->color[1] * ( 1.0f - blend ) + vm_col[1] * blend;
+		g_studio.lightcolor[2] = plight->color[2] * ( 1.0f - blend ) + vm_col[2] * blend;
+	}
 
 	for( int i = 0; i < m_pStudioHeader->numbones; i++ )
 	{
 		Matrix3x4_VectorIRotate( g_studio.lighttransform[i], plight->plightvec, g_studio.blightvec[i] );
 		if( scale > 1.0f ) VectorNormalize( g_studio.blightvec[i] ); // in case model may be scaled
 	}
-
-	VectorCopy( plight->color, g_studio.lightcolor );
-}
 
 /*
 ===============
@@ -2610,13 +2660,20 @@ static void R_StudioDrawPointsShadow( void )
 	vec3_t		point;
 
 	if( FBitSet( RI.currententity->curstate.effects, EF_NOSHADOW ))
+	if( FBitSet( RI.currententity->curstate.effects, EF_NOSHADOW ))
+		return;
+
+	if( RI.currententity == tr.viewent )
+		return;
+
+	if( RI.currentmodel && ( RI.currentmodel->maxs[2] - RI.currentmodel->mins[2] ) < 16.0f )
 		return;
 
 	if( glState.stencilEnabled )
 		pglEnable( GL_STENCIL_TEST );
 
-	float vec_x = -g_studio.lightvec[0] * 8.0f;
-	float vec_y = -g_studio.lightvec[1] * 8.0f;
+	float vec_x = bound( -0.55f, -g_studio.lightvec[0] * 0.45f, 0.55f );
+	float vec_y = bound( -0.55f, -g_studio.lightvec[1] * 0.45f, 0.55f );
 
 	for( int k = 0; k < m_pSubModel->nummesh; k++ )
 	{
@@ -2642,8 +2699,9 @@ static void R_StudioDrawPointsShadow( void )
 			for( ; i > 0; i--, ptricmds += 4 )
 			{
 				float *av = g_studio.verts[ptricmds[0]];
-				point[0] = av[0] - (vec_x * ( av[2] - g_studio.lightspot[2] ));
-				point[1] = av[1] - (vec_y * ( av[2] - g_studio.lightspot[2] ));
+				float dz = bound( 0.0f, av[2] - g_studio.lightspot[2], 72.0f );
+				point[0] = av[0] - (vec_x * dz);
+				point[1] = av[1] - (vec_y * dz);
 				point[2] = g_studio.lightspot[2] + 1.0f;
 
 				pglVertex3fv( point );
