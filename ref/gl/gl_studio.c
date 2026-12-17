@@ -1313,23 +1313,32 @@ static void R_StudioSetupLighting( alight_t *plight )
 		static float vm_amb = 0.0f, vm_shade = 0.0f;
 		static vec3_t vm_col = { 1.0f, 1.0f, 1.0f };
 		colorVec lp = R_LightPoint( gp_cl->simorg );
-		float strength = bound( 0.0f, r_hloe_vm_light.value, 2.0f );
-		float luma = ( lp.r + lp.g + lp.b ) * ( 1.0f / 3.0f );
-		float target_amb = bound( 10.0f, luma * 0.72f, 165.0f );
-		float target_shade = bound( 6.0f, luma * 0.52f, 140.0f );
+		float target_amb = bound( 28.0f, (float)plight->ambientlight, 190.0f );
+		float target_shade = bound( 18.0f, (float)plight->shadelight, 160.0f );
 		vec3_t target_col;
 
-		target_col[0] = bound( 0.15f, lp.r / 255.0f, 1.0f );
-		target_col[1] = bound( 0.15f, lp.g / 255.0f, 1.0f );
-		target_col[2] = bound( 0.15f, lp.b / 255.0f, 1.0f );
+		VectorCopy( plight->color, target_col );
+
+		float lp_max = (float)Q_max( lp.r, Q_max( lp.g, lp.b ));
+		if( lp_max > 8.0f )
+		{
+			float inv = 1.0f / lp_max;
+			vec3_t room_col;
+			room_col[0] = bound( 0.45f, lp.r * inv, 1.0f );
+			room_col[1] = bound( 0.45f, lp.g * inv, 1.0f );
+			room_col[2] = bound( 0.45f, lp.b * inv, 1.0f );
+			target_col[0] = target_col[0] * 0.65f + room_col[0] * 0.35f;
+			target_col[1] = target_col[1] * 0.65f + room_col[1] * 0.35f;
+			target_col[2] = target_col[2] * 0.65f + room_col[2] * 0.35f;
+		}
 
 		if( tr.hloe_flashlight_active )
 		{
-			target_amb = Q_min( 185.0f, target_amb + 26.0f );
-			target_shade = Q_min( 155.0f, target_shade + 22.0f );
-			target_col[0] = target_col[0] * 0.65f + 0.35f * 1.00f;
-			target_col[1] = target_col[1] * 0.65f + 0.35f * 0.96f;
-			target_col[2] = target_col[2] * 0.65f + 0.35f * 0.88f;
+			target_amb = Q_min( 195.0f, target_amb + 24.0f );
+			target_shade = Q_min( 165.0f, target_shade + 20.0f );
+			target_col[0] = target_col[0] * 0.72f + 0.28f * 1.00f;
+			target_col[1] = target_col[1] * 0.72f + 0.28f * 0.96f;
+			target_col[2] = target_col[2] * 0.72f + 0.28f * 0.88f;
 		}
 
 		float dt = (float)tr.frametime;
@@ -1350,13 +1359,9 @@ static void R_StudioSetupLighting( alight_t *plight )
 			vm_col[2] += ( target_col[2] - vm_col[2] ) * lerp;
 		}
 
-		float blend = Q_min( strength, 1.0f );
-		float boost = ( strength > 1.0f ) ? ( 1.0f + ( strength - 1.0f ) * 0.35f ) : 1.0f;
-		g_studio.ambientlight = ( plight->ambientlight * ( 1.0f - blend ) + vm_amb * blend ) * boost;
-		g_studio.shadelight = ( plight->shadelight * ( 1.0f - blend ) + vm_shade * blend ) * boost;
-		g_studio.lightcolor[0] = plight->color[0] * ( 1.0f - blend ) + vm_col[0] * blend;
-		g_studio.lightcolor[1] = plight->color[1] * ( 1.0f - blend ) + vm_col[1] * blend;
-		g_studio.lightcolor[2] = plight->color[2] * ( 1.0f - blend ) + vm_col[2] * blend;
+		g_studio.ambientlight = vm_amb;
+		g_studio.shadelight = vm_shade;
+		VectorCopy( vm_col, g_studio.lightcolor );
 	}
 
 	for( int i = 0; i < m_pStudioHeader->numbones; i++ )

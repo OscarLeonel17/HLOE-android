@@ -13,6 +13,10 @@ the Free Software Foundation, either version 3 of the License, or
 
 CVAR_DEFINE_AUTO( r_hloe_fx, "1", FCVAR_GLCONFIG, "enable HLOE post-process effects (bloom, tonemap, blur, underwater FX)" );
 CVAR_DEFINE_AUTO( r_hloe_flashlight, "1", FCVAR_GLCONFIG, "enable HL2-style projected flashlight cone independently of potato mode" );
+CVAR_DEFINE_AUTO( r_hloe_bloom_enable, "1", FCVAR_GLCONFIG, "quick toggle for bloom & sky bloom (turn off to boost FPS)" );
+CVAR_DEFINE_AUTO( r_hloe_blur_enable, "1", FCVAR_GLCONFIG, "quick toggle for camera/explosion/aim blur (turn off to boost FPS)" );
+CVAR_DEFINE_AUTO( r_hloe_tonemap_enable, "1", FCVAR_GLCONFIG, "quick toggle for GTA-style dark contrast curve" );
+CVAR_DEFINE_AUTO( r_hloe_water_enable, "1", FCVAR_GLCONFIG, "quick toggle for underwater waves, darkening & caustics" );
 CVAR_DEFINE_AUTO( r_hloe_blur, "1.0", FCVAR_GLCONFIG, "subtle rotational motion blur strength when r_hloe_fx is 1" );
 CVAR_DEFINE_AUTO( r_hloe_contrast, "1.08", FCVAR_GLCONFIG, "subtle contrast boost when r_hloe_fx is 1" );
 CVAR_DEFINE_AUTO( r_hloe_saturation, "1.12", FCVAR_GLCONFIG, "subtle saturation boost when r_hloe_fx is 1" );
@@ -36,6 +40,10 @@ void GL_HLOE_InitCvars( void )
 {
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_fx );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_flashlight );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_bloom_enable );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_blur_enable );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_tonemap_enable );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_water_enable );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_blur );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_contrast );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_saturation );
@@ -56,13 +64,13 @@ qboolean GL_HLOE_PostProcessActive( void )
 	if( r_potato.value || !r_hloe_fx.value )
 		return false;
 
-	if( r_hloe_blur.value > 0.0f )
+	if( r_hloe_blur_enable.value && ( r_hloe_blur.value > 0.0f || r_hloe_exp_blur.value > 0.01f || r_hloe_aim_blur.value > 0.01f ))
 		return true;
 
-	if( r_hloe_tonemap.value > 0.01f || r_hloe_water.value > 0.01f )
+	if( r_hloe_tonemap_enable.value && r_hloe_tonemap.value > 0.01f )
 		return true;
 
-	if( r_hloe_exp_blur.value > 0.01f || r_hloe_aim_blur.value > 0.01f )
+	if( r_hloe_water_enable.value && r_hloe_water.value > 0.01f && ( tr.hloe_water_active || ENGINE_GET_PARM( PARM_WATER_LEVEL ) >= 3 ))
 		return true;
 
 	if( fabs( r_hloe_contrast.value - 1.0f ) > 0.001f )
@@ -76,7 +84,7 @@ qboolean GL_HLOE_PostProcessActive( void )
 
 qboolean GL_HLOE_BloomActive( void )
 {
-	if( r_potato.value || !r_hloe_fx.value )
+	if( r_potato.value || !r_hloe_fx.value || !r_hloe_bloom_enable.value )
 		return false;
 
 	return r_hloe_bloom.value > 0.01f;
@@ -144,7 +152,7 @@ static void GL_HLOE_UpdateMotionBlur( void )
 	static float smooth_y = 0.0f;
 	float dt = (float)tr.frametime;
 
-	if( r_potato.value || !r_hloe_fx.value || r_hloe_blur.value <= 0.0f || dt <= 0.0001f || dt > 0.25f )
+	if( r_potato.value || !r_hloe_fx.value || !r_hloe_blur_enable.value || r_hloe_blur.value <= 0.0f || dt <= 0.0001f || dt > 0.25f )
 	{
 		smooth_x = 0.0f;
 		smooth_y = 0.0f;
@@ -234,14 +242,14 @@ static void GL_HLOE_UpdateExplosionAndAimBlur( void )
 			exp_timer = 0.0f;
 	}
 
-	if( r_potato.value || !r_hloe_fx.value || r_hloe_exp_blur.value <= 0.01f )
+	if( r_potato.value || !r_hloe_fx.value || !r_hloe_blur_enable.value || r_hloe_exp_blur.value <= 0.01f )
 		tr.hloe_exp_blur = 0.0f;
 	else
 		tr.hloe_exp_blur = bound( 0.0f, exp_timer * exp_timer * 1.15f * r_hloe_exp_blur.value, 2.0f );
 
 	// Reload / Aim background blur (only when enabled by user and render targets are active)
 	qboolean want_aim = false;
-	if( !r_potato.value && r_hloe_fx.value && r_hloe_aim_blur.value > 0.01f && !ENGINE_GET_PARM( PARM_THIRDPERSON ) && ENGINE_GET_PARM( PARM_LOCAL_HEALTH ) > 0 )
+	if( !r_potato.value && r_hloe_fx.value && r_hloe_blur_enable.value && r_hloe_aim_blur.value > 0.01f && !ENGINE_GET_PARM( PARM_THIRDPERSON ) && ENGINE_GET_PARM( PARM_LOCAL_HEALTH ) > 0 )
 	{
 		if( RI.rvp.fov_x > 1.0f && RI.rvp.fov_x < 75.0f )
 			want_aim = true;
@@ -269,7 +277,7 @@ static void GL_HLOE_UpdateExplosionAndAimBlur( void )
 
 static void GL_HLOE_UpdateUnderwater( void )
 {
-	if( r_potato.value || !r_hloe_fx.value || r_hloe_water.value <= 0.01f || !WORLDMODEL )
+	if( r_potato.value || !r_hloe_fx.value || !r_hloe_water_enable.value || r_hloe_water.value <= 0.01f || !WORLDMODEL )
 	{
 		tr.hloe_water_active = false;
 		tr.hloe_water_depth = 0.0f;
