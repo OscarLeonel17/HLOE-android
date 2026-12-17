@@ -423,7 +423,7 @@ void GL_BindScreenTarget( void )
 
 		if( postfx || bloom )
 		{
-			float tonemap = ( !r_potato.value && r_hloe_fx.value ) ? bound( 0.0f, r_hloe_tonemap.value, 2.0f ) : 0.0f;
+			float tonemap = ( !r_potato.value && r_hloe_fx.value && r_hloe_tonemap_enable.value ) ? bound( 0.0f, r_hloe_tonemap.value, 2.0f ) : 0.0f;
 			float radial = ( !r_potato.value && r_hloe_fx.value ) ? bound( 0.0f, tr.hloe_exp_blur + tr.hloe_aim_blur, 2.5f ) : 0.0f;
 			float water_int = tr.hloe_water_active ? bound( 0.0f, r_hloe_water.value, 2.0f ) : 0.0f;
 
