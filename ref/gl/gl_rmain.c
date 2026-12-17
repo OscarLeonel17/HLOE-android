@@ -700,8 +700,13 @@ static void R_CheckFog( void )
 
 	RI.fogEnabled = false;
 
+	static vec3_t hloe_base_fog_color = { 0.0f, 0.0f, 0.0f };
+	static float hloe_base_fog_density = 0.0f;
+	static qboolean hloe_have_base_fog = false;
+
 	if( FBitSet( RI.rvp.flags, RF_ONLY_CLIENTDRAW ) || ENGINE_GET_PARM( PARM_WATER_LEVEL ) < 3 || !FBitSet( RI.rvp.flags, RF_DRAW_WORLD ) || !RI.viewleaf )
 	{
+		hloe_have_base_fog = false;
 		if( RI.cached_waterlevel == 3 )
 		{
 			// in some cases waterlevel jumps from 3 to 1. Catch it
@@ -750,7 +755,11 @@ static void R_CheckFog( void )
 			if( tex ) RI.cached_contents = RI.viewleaf->contents;
 		}
 
-		if( !tex ) return;	// no valid fogs
+		if( !tex )
+		{
+			hloe_have_base_fog = false;
+			return;	// no valid fogs
+		}
 
 		// copy fog params
 		RI.fogColor[0] = tex->fogParams[0] / 255.0f;
@@ -762,23 +771,45 @@ static void R_CheckFog( void )
 		RI.fogCustom = false;
 		RI.fogEnabled = true;
 		RI.fogSkybox = true;
+
+		VectorCopy( RI.fogColor, hloe_base_fog_color );
+		hloe_base_fog_density = RI.fogDensity;
+		hloe_have_base_fog = true;
 	}
 	else
 	{
 		RI.fogCustom = false;
 		RI.fogEnabled = true;
 		RI.fogSkybox = true;
+		if( !hloe_have_base_fog )
+		{
+			VectorCopy( RI.fogColor, hloe_base_fog_color );
+			hloe_base_fog_density = RI.fogDensity;
+			hloe_have_base_fog = true;
+		}
 	}
 
-	if( RI.fogEnabled && !r_potato.value && r_hloe_fx.value && r_hloe_water.value > 0.01f )
+	if( RI.fogEnabled && hloe_have_base_fog )
 	{
-		float depth = GL_HLOE_GetWaterDepth();
-		float wscale = bound( 0.0f, r_hloe_water.value, 1.5f );
-		float dark = 1.0f - depth * 0.45f * Q_min( wscale, 1.0f );
-		RI.fogColor[0] *= dark * 0.85f;
-		RI.fogColor[1] *= dark * 0.95f;
-		RI.fogColor[2] *= dark;
-		RI.fogDensity *= ( 1.0f + depth * 0.55f * wscale );
+		if( !r_potato.value && r_hloe_fx.value && r_hloe_water_enable.value && r_hloe_water.value > 0.01f )
+		{
+			float depth = GL_HLOE_GetWaterDepth();
+			float wscale = bound( 0.0f, r_hloe_water.value, 1.5f );
+			float lookup = tr.hloe_water_lookup;
+			float dark = bound( 0.55f, 1.0f - depth * 0.35f * Q_min( wscale, 1.0f ) + lookup * 0.18f, 1.05f );
+			float fl_clear = tr.hloe_flashlight_active ? 0.68f : 1.0f;
+			float d_scale = bound( 0.65f, 1.0f + depth * 0.22f * wscale - lookup * 0.18f, 1.35f ) * fl_clear;
+
+			RI.fogColor[0] = hloe_base_fog_color[0] * dark * 0.88f;
+			RI.fogColor[1] = hloe_base_fog_color[1] * dark * 0.96f;
+			RI.fogColor[2] = hloe_base_fog_color[2] * dark;
+			RI.fogDensity = hloe_base_fog_density * d_scale;
+		}
+		else
+		{
+			VectorCopy( hloe_base_fog_color, RI.fogColor );
+			RI.fogDensity = hloe_base_fog_density;
+		}
 	}
 }
 
