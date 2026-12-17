@@ -1364,6 +1364,7 @@ static void R_StudioSetupLighting( alight_t *plight )
 		Matrix3x4_VectorIRotate( g_studio.lighttransform[i], plight->plightvec, g_studio.blightvec[i] );
 		if( scale > 1.0f ) VectorNormalize( g_studio.blightvec[i] ); // in case model may be scaled
 	}
+}
 
 /*
 ===============
@@ -2659,7 +2660,6 @@ static void R_StudioDrawPointsShadow( void )
 {
 	vec3_t		point;
 
-	if( FBitSet( RI.currententity->curstate.effects, EF_NOSHADOW ))
 	if( FBitSet( RI.currententity->curstate.effects, EF_NOSHADOW ))
 		return;
 
