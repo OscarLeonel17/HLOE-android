@@ -45,6 +45,7 @@ static model_t *cl_sprite_glow = NULL;
 model_t        *cl_sprite_dot = NULL;
 model_t        *cl_sprite_shell = NULL;
 static CVAR_DEFINE_AUTO( cl_hloe_exp_hit, "0", 0, "internal HLOE explosion concussion intensity" );
+static CVAR_DEFINE_AUTO( cl_hloe_muzzle_light, "1", FCVAR_ARCHIVE, "subtle warm dynamic light flash when firing weapons" );
 
 static const char *const cl_default_sprites[] =
 {
@@ -201,6 +202,7 @@ CL_InitTempents
 void CL_InitTempEnts( void )
 {
 	Cvar_RegisterVariable( &cl_hloe_exp_hit );
+	Cvar_RegisterVariable( &cl_hloe_muzzle_light );
 	cl_tempents = Mem_Calloc( cls.mempool, sizeof( TEMPENTITY ) * GI->max_tents );
 	CL_ClearTempEnts();
 
@@ -841,6 +843,22 @@ void GAME_EXPORT R_MuzzleFlash( const vec3_t pos, int type )
 	int index = ( type % 10 ) % MAX_MUZZLEFLASH;
 	float scale = ( type / 10 ) * 0.1f;
 	if( scale == 0.0f ) scale = 0.5f;
+
+	if( cl_hloe_muzzle_light.value > 0.01f && !Cvar_VariableInteger( "r_potato" ) && Cvar_VariableInteger( "r_hloe_fx" ) && Cvar_VariableInteger( "r_dynamic" ))
+	{
+		dlight_t *dl = CL_AllocDlight( 0 );
+		if( dl )
+		{
+			VectorCopy( pos, dl->origin );
+			dl->radius = bound( 90.0f, 110.0f + scale * 65.0f, 185.0f );
+			dl->color.r = 255;
+			dl->color.g = 205;
+			dl->color.b = 105;
+			dl->die = cl.time + 0.07f;
+			dl->decay = 1500.0f;
+			dl->minlight = 0;
+		}
+	}
 
 	if( !cl_sprite_muzzleflash[index] )
 		return;
