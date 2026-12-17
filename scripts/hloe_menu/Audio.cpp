@@ -162,7 +162,7 @@ void CMenuAudio::_Init( void )
 	vibration.SetCoord( 700, 560 );
 
 	AddItem( banner );
-	AddButton( "Audio HLOE", "Graves, nitidez, estereo, eco, mar, tinnitus y volumenes separados.", "gfx/shell/btn_hloeaudio", UI_HloeAudio_Menu, QMF_NOTIFY );
+	AddButton( "Audio HLOE", "Graves, nitidez, eco, mar y volumen por tipo de sonido.", "gfx/shell/btn_hloeaudio", UI_HloeAudio_Menu, 0 );
 	AddButton( L( "Done" ), nullptr, PC_DONE, VoidCb( &CMenuAudio::SaveAndPopMenu ));
 	AddItem( soundVolume );
 	AddItem( musicVolume );
