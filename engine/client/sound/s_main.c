@@ -57,8 +57,12 @@ CVAR_DEFINE_AUTO( s_test, "0", 0, "engine developer cvar for quick testing new f
 CVAR_DEFINE_AUTO( s_samplecount, "0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "sample count (0 for default value)" );
 CVAR_DEFINE_AUTO( s_warn_late_precache, "0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "warn about late precached sounds on client-side" );
 CVAR_DEFINE_AUTO( s_ambient_vol, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "independent ambient sound volume scale" );
-CVAR_DEFINE_AUTO( s_voice_vol, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "independent NPC/VOX voice volume scale" );
-CVAR_DEFINE_AUTO( s_sfx_vol, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "independent SFX volume scale" );
+CVAR_DEFINE_AUTO( s_steps_vol, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "independent footstep volume scale" );
+CVAR_DEFINE_AUTO( s_weapons_vol, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "independent gunfire and weapon volume scale" );
+CVAR_DEFINE_AUTO( s_screams_vol, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "independent pain and scream volume scale" );
+CVAR_DEFINE_AUTO( s_npc_vol, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "independent NPC and monster SFX volume scale" );
+CVAR_DEFINE_AUTO( s_voice_vol, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "independent NPC/VOX voice dialogue volume scale" );
+CVAR_DEFINE_AUTO( s_sfx_vol, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "independent general SFX volume scale" );
 CVAR_DEFINE_AUTO( s_hloe_bass, "0.35", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "master bass boost (bom bom) for SFX and music" );
 CVAR_DEFINE_AUTO( s_hloe_clarity, "0.30", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "master high-frequency clarity boost for SFX and music" );
 CVAR_DEFINE_AUTO( s_hloe_stereo, "0.35", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "master stereo width enhancer for headphones" );
@@ -563,17 +567,55 @@ SND_Spatialize
 */
 static float S_GetCategoryVolumeScale( const channel_t *ch )
 {
-	qboolean is_fvox = ( ch->sfx && !Q_strnicmp( ch->sfx->name, "fvox/", 5 ));
-	qboolean is_voice = ( ch->entchannel == CHAN_VOICE || ( ch->name[0] == '!' && !is_fvox ));
-	qboolean is_ambient = (( ch->sfx && ( !Q_strnicmp( ch->sfx->name, "ambience/", 9 ) || !Q_strnicmp( ch->sfx->name, "ambient/", 8 )))
-		|| ( FBitSet( ch->flags, FL_CHAN_STATIC_SOUND ) && ch->entchannel == CHAN_STATIC ));
+	const char *sname = ( ch->sfx && ch->sfx->name[0] ) ? ch->sfx->name : "";
+	qboolean is_fvox = ( !Q_strnicmp( sname, "fvox/", 5 ));
 
 	if( is_fvox )
 		return 1.0f; // controlled by suitvolume
-	if( is_voice )
-		return bound( 0.0f, s_voice_vol.value, 2.0f );
-	if( is_ambient )
+
+	if( !Q_strnicmp( sname, "ambience/", 9 ) || !Q_strnicmp( sname, "ambient/", 8 )
+		|| ( FBitSet( ch->flags, FL_CHAN_STATIC_SOUND ) && ch->entchannel == CHAN_STATIC ))
 		return bound( 0.0f, s_ambient_vol.value, 2.0f );
+
+	if( !Q_strnicmp( sname, "player/pl_step", 14 ) || !Q_strnicmp( sname, "player/pl_tile", 14 )
+		|| !Q_strnicmp( sname, "player/pl_metal", 15 ) || !Q_strnicmp( sname, "player/pl_grate", 15 )
+		|| !Q_strnicmp( sname, "player/pl_dirt", 14 ) || !Q_strnicmp( sname, "player/pl_slosh", 15 )
+		|| !Q_strnicmp( sname, "player/pl_ladder", 16 ) || !Q_strnicmp( sname, "player/pl_swim", 14 )
+		|| !Q_strnicmp( sname, "player/pl_wade", 14 ) || !Q_strnicmp( sname, "player/pl_duct", 14 )
+		|| !Q_strnicmp( sname, "player/pl_snow", 14 ) || Q_stristr( sname, "step" ) || Q_stristr( sname, "foot" ))
+		return bound( 0.0f, s_steps_vol.value, 2.0f );
+
+	if( Q_stristr( sname, "pain" ) || Q_stristr( sname, "scream" ) || Q_stristr( sname, "fear" )
+		|| Q_stristr( sname, "die" ) || Q_stristr( sname, "death" ) || Q_stristr( sname, "gasp" )
+		|| Q_stristr( sname, "drown" ) || Q_stristr( sname, "roar" ) || Q_stristr( sname, "screech" )
+		|| Q_stristr( sname, "alert" ) || Q_stristr( sname, "_attack" ))
+		return bound( 0.0f, s_screams_vol.value, 2.0f );
+
+	if( !Q_strnicmp( sname, "weapons/", 8 ) || !Q_strnicmp( sname, "common/wpn_", 11 )
+		|| ch->entchannel == CHAN_WEAPON || Q_stristr( sname, "explode" ) || Q_stristr( sname, "mortar" ))
+		return bound( 0.0f, s_weapons_vol.value, 2.0f );
+
+	if( !Q_strnicmp( sname, "zombie/", 7 ) || !Q_strnicmp( sname, "headcrab/", 9 )
+		|| !Q_strnicmp( sname, "agrunt/", 7 ) || !Q_strnicmp( sname, "islave/", 7 )
+		|| !Q_strnicmp( sname, "houndeye/", 9 ) || !Q_strnicmp( sname, "bullchicken/", 12 )
+		|| !Q_strnicmp( sname, "controller/", 11 ) || !Q_strnicmp( sname, "garg/", 5 )
+		|| !Q_strnicmp( sname, "ichthyosaur/", 12 ) || !Q_strnicmp( sname, "tentacle/", 9 )
+		|| !Q_strnicmp( sname, "hassassin/", 10 ) || !Q_strnicmp( sname, "roach/", 6 )
+		|| !Q_strnicmp( sname, "boid/", 5 ) || !Q_strnicmp( sname, "barnacle/", 9 )
+		|| !Q_strnicmp( sname, "turret/", 7 ) || !Q_strnicmp( sname, "apache/", 7 )
+		|| !Q_strnicmp( sname, "osprey/", 7 ) || !Q_strnicmp( sname, "gonome/", 7 )
+		|| !Q_strnicmp( sname, "babycrab/", 9 ) || !Q_strnicmp( sname, "pitdrone/", 9 )
+		|| !Q_strnicmp( sname, "shocktrooper/", 13 ) || !Q_strnicmp( sname, "voltigore/", 10 ))
+		return bound( 0.0f, s_npc_vol.value, 2.0f );
+
+	if( ch->entchannel == CHAN_VOICE || ch->name[0] == '!'
+		|| !Q_strnicmp( sname, "vox/", 4 ) || !Q_strnicmp( sname, "holo/", 5 )
+		|| !Q_strnicmp( sname, "gman/", 5 ) || !Q_strnicmp( sname, "nihilanth/", 10 )
+		|| !Q_strnicmp( sname, "scientist/", 10 ) || !Q_strnicmp( sname, "barney/", 7 )
+		|| !Q_strnicmp( sname, "hgrunt/", 7 ) || !Q_strnicmp( sname, "otis/", 5 )
+		|| !Q_strnicmp( sname, "rosenberg/", 10 ) || !Q_strnicmp( sname, "construction/", 13 ))
+		return bound( 0.0f, s_voice_vol.value, 2.0f );
+
 	return bound( 0.0f, s_sfx_vol.value, 2.0f );
 }
 
@@ -2060,6 +2102,10 @@ qboolean S_Init( void )
 	Cvar_RegisterVariable( &s_samplecount );
 	Cvar_RegisterVariable( &s_warn_late_precache );
 	Cvar_RegisterVariable( &s_ambient_vol );
+	Cvar_RegisterVariable( &s_steps_vol );
+	Cvar_RegisterVariable( &s_weapons_vol );
+	Cvar_RegisterVariable( &s_screams_vol );
+	Cvar_RegisterVariable( &s_npc_vol );
 	Cvar_RegisterVariable( &s_voice_vol );
 	Cvar_RegisterVariable( &s_sfx_vol );
 	Cvar_RegisterVariable( &s_hloe_bass );
