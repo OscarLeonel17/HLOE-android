@@ -25,7 +25,6 @@ extern poolhandle_t sndpool;
 #define SOUND_11k       11025 // 11khz sample rate
 #define SOUND_22k       22050 // 22khz sample rate
 #define SOUND_44k       44100 // 44khz sample rate
-
 #define SOUND_DMA_SPEED SOUND_44k // hardware playback rate
 
 #define PAINTBUFFER_SIZE 1024
@@ -40,7 +39,6 @@ extern poolhandle_t sndpool;
 #define CLIP16( x ) bound( SHRT_MIN + 8, x, SHRT_MAX - 8 )
 
 //====================================================================
-
 #define MAX_DYNAMIC_CHANNELS (60 + NUM_AMBIENTS)
 #define MAX_CHANNELS         (256 + MAX_DYNAMIC_CHANNELS) // Scourge Of Armagon has too many static sounds on hip2m4.bsp
 #define MAX_RAW_CHANNELS     48
@@ -111,6 +109,26 @@ void SX_Init( void );
 void SX_Free( void );
 void SX_RoomFX( portable_samplepair_t *paint, int num_samples );
 void SX_ClearState( void );
+
+qboolean S_Init( void );
+qboolean S_InitSoundAPI( void );
+void S_Shutdown( void );
+void S_SoundList_f( void );
+void S_SoundInfo_f( void );
+
+struct ref_viewpass_s;
+channel_t *SND_PickDynamicChannel( int entnum, int channel, sfx_t *sfx, qboolean *ignore );
+channel_t *SND_PickStaticChannel( const vec3_t pos, sfx_t *sfx );
+int S_GetCurrentStaticSounds( soundlist_t *pout, int size );
+int S_GetCurrentDynamicSounds( soundlist_t *pout, int size );
+sfx_t *S_GetSfxByHandle( sound_t handle );
+rawchan_t *S_FindRawChannel( int entnum, qboolean create );
+uint S_RawSamplesStereo( portable_samplepair_t *rawsamples, uint rawend, uint max_samples, uint samples, uint rate, word width, word channels, const byte *data );
+void S_RawEntSamples( int entnum, uint samples, uint rate, word width, word channels, const byte *data, int snd_vol, float attn );
+void S_StopSound( int entnum, int channel, const char *soundname );
+void S_UpdateFrame( struct ref_viewpass_s *rvp );
+void S_StopAllSounds( qboolean ambient );
+void S_FreeSounds( void );
 
 //
 // s_mouth.c
