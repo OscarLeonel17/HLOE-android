@@ -58,6 +58,10 @@ extern convar_t snd_mute_losefocus;
 
 // HLOE Audio Enhancements
 extern convar_t s_ambient_vol;
+extern convar_t s_steps_vol;
+extern convar_t s_weapons_vol;
+extern convar_t s_screams_vol;
+extern convar_t s_npc_vol;
 extern convar_t s_voice_vol;
 extern convar_t s_sfx_vol;
 extern convar_t s_hloe_bass;
