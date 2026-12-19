@@ -28,6 +28,7 @@ CVAR_DEFINE_AUTO( r_hloe_water, "1.0", FCVAR_GLCONFIG, "underwater waves, depth 
 CVAR_DEFINE_AUTO( r_hloe_vm_light, "1.0", FCVAR_GLCONFIG, "natural first-person arms & weapon lighting reaction (0 = vanilla)" );
 CVAR_DEFINE_AUTO( r_hloe_exp_blur, "1.0", FCVAR_GLCONFIG, "explosion concussion radial blur strength (0 = off)" );
 CVAR_DEFINE_AUTO( r_hloe_aim_blur, "0.0", FCVAR_GLCONFIG, "blur world background during reload/zoom while keeping weapon sharp" );
+CVAR_DEFINE_AUTO( cl_hloe_screen_blur, "0.0", 0, "persistent screen blur for SDK effects like drowning/death (0 to 10)" );
 CVAR_DEFINE_AUTO( r_hloe_dlight_boost, "1.35", FCVAR_GLCONFIG, "dynamic light brightness boost when r_hloe_fx is 1 (1.0 = normal)" );
 CVAR_DEFINE_AUTO( r_potato, "0", FCVAR_GLCONFIG, "potato mode: disable FX and drop filtering/dynamic lights for maximum FPS" );
 
@@ -55,6 +56,7 @@ void GL_HLOE_InitCvars( void )
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_vm_light );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_exp_blur );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_aim_blur );
+	gEngfuncs.Cvar_RegisterVariable( &cl_hloe_screen_blur );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_dlight_boost );
 	gEngfuncs.Cvar_RegisterVariable( &r_potato );
 }
@@ -63,6 +65,9 @@ qboolean GL_HLOE_PostProcessActive( void )
 {
 	if( r_potato.value || !r_hloe_fx.value )
 		return false;
+
+	if( cl_hloe_screen_blur.value > 0.01f )
+		return true;
 
 	if( r_hloe_blur_enable.value && ( r_hloe_blur.value > 0.0f || r_hloe_exp_blur.value > 0.01f || r_hloe_aim_blur.value > 0.01f ))
 		return true;
@@ -242,10 +247,14 @@ static void GL_HLOE_UpdateExplosionAndAimBlur( void )
 			exp_timer = 0.0f;
 	}
 
-	if( r_potato.value || !r_hloe_fx.value || !r_hloe_blur_enable.value || r_hloe_exp_blur.value <= 0.01f )
+	if( r_potato.value || !r_hloe_fx.value )
 		tr.hloe_exp_blur = 0.0f;
 	else
-		tr.hloe_exp_blur = bound( 0.0f, exp_timer * exp_timer * 1.15f * r_hloe_exp_blur.value, 2.0f );
+	{
+		float exp_blur = ( r_hloe_blur_enable.value && r_hloe_exp_blur.value > 0.01f ) ? bound( 0.0f, exp_timer * exp_timer * 1.15f * r_hloe_exp_blur.value, 2.0f ) : 0.0f;
+		float screen_blur = bound( 0.0f, cl_hloe_screen_blur.value, 10.0f ) * 0.25f;
+		tr.hloe_exp_blur = bound( 0.0f, exp_blur + screen_blur, 2.5f );
+	}
 
 	// Reload / Aim background blur (only when enabled by user and render targets are active)
 	qboolean want_aim = false;
