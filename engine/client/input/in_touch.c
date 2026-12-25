@@ -135,6 +135,16 @@ static struct touch_s
 	int whitetexture;
 	int joytexture; // touch indicator
 	int sticktexture; // solid analog-stick thumb
+	// COD-style joystick & slide-up supercorrer
+	int cod_joy_base_tex;
+	int cod_joy_stick_tex;
+	int cod_sprint_tex;
+	int cod_sprint_active_tex;
+	qboolean cod_sprinting;
+	float cod_joy_cx, cod_joy_cy;
+	float cod_joy_ox, cod_joy_oy;
+	float cod_joy_fade;
+	float cod_joy_size;
 	qboolean configchanged;
 	float view_x, view_y, view_width, view_height;
 	float actual_aspect_ratio; // maximum aspect ratio from launch, or aspect ratio when entering editor
@@ -192,6 +202,7 @@ static void IN_TouchCheckCoords( float *x1, float *y1, float *x2, float *y2  );
 static void IN_TouchEditClear( void );
 static void Touch_InitConfig( void );
 static void Touch_ResetSticks( void );
+static void Touch_CodStopSprint( void );
 
 void Touch_NotifyResize( void )
 {
@@ -599,6 +610,73 @@ static void Touch_SetClientOnly_f( void )
 	Touch_SetClientOnly( Q_atoi( Cmd_Argv( 1 )));
 }
 
+static int Touch_CodLoadTex( const char *primary, const char *fallback )
+{
+	int tex = ref.dllFuncs.GL_LoadTexture( primary, NULL, 0, TF_IMAGE );
+	if( tex <= 0 && fallback )
+		tex = ref.dllFuncs.GL_LoadTexture( fallback, NULL, 0, TF_IMAGE );
+	return tex;
+}
+
+static touch_button_t *Touch_CodFindSprintButton( void )
+{
+	return Touch_FindButtonNoPattern( &touch.list_user, "Correr", true );
+}
+
+static void Touch_CodStopSprint( void )
+{
+	if( !touch.cod_sprinting )
+		return;
+
+	touch.cod_sprinting = false;
+	Cbuf_AddText( "-supercorrer\n" );
+}
+
+static void Touch_CodUpdateSprint( float x, float y )
+{
+	const touch_button_t *sprint_btn = Touch_CodFindSprintButton();
+	const touch_button_t *move_btn = touch.move_button;
+	float target_x, trigger_y, hyst, dx;
+	qboolean in_zone;
+
+	if( !sprint_btn || FBitSet( sprint_btn->flags, TOUCH_FL_HIDE ) || cls.key_dest != key_game || touch.state != state_none )
+	{
+		Touch_CodStopSprint();
+		return;
+	}
+
+	target_x = ( sprint_btn->x1 + sprint_btn->x2 ) * 0.5f;
+
+	if( move_btn && sprint_btn->y2 <= move_btn->y1 + 0.02f )
+	{
+		trigger_y = sprint_btn->y2 + 0.01f;
+	}
+	else if( move_btn )
+	{
+		target_x = touch.move_start_x;
+		trigger_y = move_btn->y1 - 0.06f;
+	}
+	else
+	{
+		Touch_CodStopSprint();
+		return;
+	}
+
+	hyst = touch.cod_sprinting ? 0.025f : 0.0f;
+	dx = fabsf( x - target_x );
+	in_zone = ( y < ( trigger_y + hyst )) && ( dx < ( 0.09f + hyst ));
+
+	if( in_zone && !touch.cod_sprinting )
+	{
+		touch.cod_sprinting = true;
+		Cbuf_AddText( "+supercorrer\n" );
+	}
+	else if( !in_zone && touch.cod_sprinting )
+	{
+		Touch_CodStopSprint();
+	}
+}
+
 static void Touch_ReleaseStick( touch_button_t *button )
 {
 	if( !FBitSet( button->flags, TOUCH_FL_STICK ) || button->type != touch_joy )
@@ -637,6 +715,7 @@ static void Touch_ResetSticks( void )
 	for( touch_button_t *button = touch.list_user.first; button; button = button->next )
 		Touch_ReleaseStick( button );
 	touch.move_stick = false;
+	Touch_CodStopSprint();
 }
 
 static qboolean Touch_IsMenuButton( const touch_button_t *button )
@@ -765,6 +844,8 @@ void Touch_HideButtons( const char *name, byte hide, qboolean privileged )
 
 			Touch_ReleaseStick( b );
 			Touch_ReleaseLatch( b );
+			if( !Q_stricmp( b->name, "Correr" ))
+				Touch_CodStopSprint();
 			SetBits( b->flags, TOUCH_FL_HIDE );
 		}
 		else
@@ -900,6 +981,10 @@ static void Touch_ReloadConfig_f( void )
 
 	touch.edit = touch.selection = NULL;
 	touch.resize_finger = touch.move_finger = touch.look_finger = touch.wheel_finger = -1;
+	Touch_CodStopSprint();
+	touch.cod_joy_base_tex = touch.cod_joy_stick_tex = -1;
+	touch.cod_sprint_tex = touch.cod_sprint_active_tex = -1;
+	touch.cod_joy_fade = 0.0f;
 
 	if( touch_in_menu.value )
 		Cvar_DirectSet( &touch_in_menu, "0" );
@@ -1191,6 +1276,15 @@ void Touch_Init( void )
 	MakeRGBA( touch.scolor, 255, 255, 255, 255 );
 	touch.swidth = 1;
 	touch.sticktexture = -1;
+	touch.cod_joy_base_tex = -1;
+	touch.cod_joy_stick_tex = -1;
+	touch.cod_sprint_tex = -1;
+	touch.cod_sprint_active_tex = -1;
+	touch.cod_sprinting = false;
+	touch.cod_joy_cx = touch.cod_joy_cy = 0.0f;
+	touch.cod_joy_ox = touch.cod_joy_oy = 0.0f;
+	touch.cod_joy_fade = 0.0f;
+	touch.cod_joy_size = 1.0f;
 	g_DefaultButtons = NULL;
 	g_DefaultButtonsLength = 0;
 
@@ -1568,7 +1662,35 @@ static void Touch_DrawButtons( touchbuttonlist_t *list )
 				else
 					ref.dllFuncs.GL_SetRenderMode( kRenderTransTexture );
 
-				Touch_DrawTexture( b->x1, b->y1, b->x2, b->y2, b->gl_texturenum, color );
+				
+int draw_tex = b->gl_texturenum;
+				if( !Q_stricmp( b->name, "Correr" ))
+				{
+					qboolean sprint_on = touch.cod_sprinting || ( b->finger != -1 );
+					if( touch.cod_sprint_tex == -1 )
+						touch.cod_sprint_tex = Touch_CodLoadTex( "touch/joy_sprint.tga", "touch/joy_sprint" );
+					if( touch.cod_sprint_active_tex == -1 )
+						touch.cod_sprint_active_tex = Touch_CodLoadTex( "touch/joy_sprint_active.tga", "touch/joy_sprint_active" );
+					if( sprint_on )
+					{
+						if( touch.cod_sprint_active_tex > 0 )
+						{
+							draw_tex = touch.cod_sprint_active_tex;
+							color[0] = color[1] = color[2] = 255;
+						}
+						else
+						{
+							color[0] = 255;
+							color[1] = bound( 0, (int)( color[1] * 0.72f ), 255 );
+							color[2] = bound( 0, (int)( color[2] * 0.25f ), 255 );
+						}
+					}
+					else if( touch.cod_sprint_tex > 0 )
+					{
+						draw_tex = touch.cod_sprint_tex;
+					}
+				}
+				Touch_DrawTexture( b->x1, b->y1, b->x2, b->y2, draw_tex, color );
 				if( FBitSet( b->flags, TOUCH_FL_STICK ) && b->type == touch_joy)
 					Touch_DrawStickThumb( b, color );
 			}
@@ -1690,43 +1812,104 @@ void Touch_Draw( void )
 		}
 	}
 
+	if( touch.cod_sprinting )
+	{
+		const touch_button_t *sprint_btn = Touch_CodFindSprintButton();
+		if( !sprint_btn || FBitSet( sprint_btn->flags, TOUCH_FL_HIDE ) || cls.key_dest != key_game || touch.state != state_none )
+			Touch_CodStopSprint();
+	}
+
 	if( touch.move_finger != -1 && touch.move_button && !touch.move_stick && touch_move_indicator.value > 0.0f )
 	{
-		float width, height;
-		float size = touch_move_indicator.value;
-
-		if( FBitSet( touch_joy_texture.flags, FCVAR_CHANGED ) )
-		{
-			ClearBits( touch_joy_texture.flags, FCVAR_CHANGED );
-			touch.joytexture = ref.dllFuncs.GL_LoadTexture( touch_joy_texture.string, NULL, 0, TF_IMAGE );
-		}
+		float width, height, target_ox, target_oy, len, lerp;
+		float sx = touch.side;
+		float sy = touch.forward;
 
 		if( touch.move_button->type == touch_move )
 		{
-			width =  touch_sidezone.value;
+			width = touch_sidezone.value;
 			height = touch_forwardzone.value;
 		}
 		else
 		{
-			width = (touch.move_button->x2 - touch.move_button->x1)/2;
-			height = (touch.move_button->y2 - touch.move_button->y1)/2;
+			width = ( touch.move_button->x2 - touch.move_button->x1 ) * 0.5f;
+			height = ( touch.move_button->y2 - touch.move_button->y1 ) * 0.5f;
 		}
 
+		len = sqrtf( sx * sx + sy * sy );
+		if( len > 1.0f )
+		{
+			sx /= len;
+			sy /= len;
+		}
+
+		if( touch.cod_sprinting )
+		{
+			target_ox = 0.0f;
+			target_oy = -height * 1.15f;
+		}
+		else
+		{
+			target_ox = sx * width;
+			target_oy = -sy * height;
+		}
+
+		touch.cod_joy_cx = touch.move_start_x;
+		touch.cod_joy_cy = touch.move_start_y;
+		touch.cod_joy_size = touch_move_indicator.value;
+		lerp = bound( 0.0f, host.frametime * 28.0f, 1.0f );
+		touch.cod_joy_ox += ( target_ox - touch.cod_joy_ox ) * lerp;
+		touch.cod_joy_oy += ( target_oy - touch.cod_joy_oy ) * lerp;
+		touch.cod_joy_fade = 1.0f;
+	}
+	else if( touch.cod_joy_fade > 0.0f )
+	{
+		float lerp = bound( 0.0f, host.frametime * 14.0f, 1.0f );
+		touch.cod_joy_ox += ( 0.0f - touch.cod_joy_ox ) * lerp;
+		touch.cod_joy_oy += ( 0.0f - touch.cod_joy_oy ) * lerp;
+		touch.cod_joy_fade -= host.frametime * 4.5f;
+		if( touch.cod_joy_fade < 0.0f )
+			touch.cod_joy_fade = 0.0f;
+	}
+
+	if( touch.cod_joy_fade > 0.0f && touch_move_indicator.value > 0.0f && touch.state == state_none )
+	{
+		float size = touch.cod_joy_size;
+		int base_tex, stick_tex;
+		float stick_scale;
+		byte base_alpha = (byte)( 215.0f * touch.cod_joy_fade );
+		byte stick_alpha = (byte)( 255.0f * touch.cod_joy_fade );
+
+		if( FBitSet( touch_joy_texture.flags, FCVAR_CHANGED ))
+		{
+			ClearBits( touch_joy_texture.flags, FCVAR_CHANGED );
+			touch.joytexture = ref.dllFuncs.GL_LoadTexture( touch_joy_texture.string, NULL, 0, TF_IMAGE );
+		}
+		if( touch.cod_joy_base_tex == -1 )
+			touch.cod_joy_base_tex = Touch_CodLoadTex( "touch/joy_base.tga", "touch/joy_base" );
+		if( touch.cod_joy_stick_tex == -1 )
+			touch.cod_joy_stick_tex = Touch_CodLoadTex( "touch/joy_stick.tga", "touch/joy_stick" );
+
+		base_tex = ( touch.cod_joy_base_tex > 0 ) ? touch.cod_joy_base_tex : touch.joytexture;
+		stick_tex = ( touch.cod_joy_stick_tex > 0 ) ? touch.cod_joy_stick_tex : touch.joytexture;
+		stick_scale = ( touch.cod_joy_stick_tex > 0 ) ? 0.58f : 1.0f;
+
 		ref.dllFuncs.GL_SetRenderMode( kRenderTransTexture );
-		ref.dllFuncs.Color4ub( 255, 255, 255, 128 );
+		ref.dllFuncs.Color4ub( 255, 255, 255, base_alpha );
 		ref.dllFuncs.R_DrawStretchPic(
-			TO_SCRN_X( touch.move_start_x - GRID_X * size ),
-			TO_SCRN_Y( touch.move_start_y - GRID_Y * size ),
+			TO_SCRN_X( touch.cod_joy_cx - GRID_X * size ),
+			TO_SCRN_Y( touch.cod_joy_cy - GRID_Y * size ),
 			SCRN_WIDTH( GRID_X * 2 * size ),
 			SCRN_HEIGHT( GRID_Y * 2 * size ),
-			0, 0, 1, 1, touch.joytexture );
-		ref.dllFuncs.Color4ub( 255, 255, 255, 255 );
+			0, 0, 1, 1, base_tex );
+
+		ref.dllFuncs.Color4ub( 255, 255, 255, stick_alpha );
 		ref.dllFuncs.R_DrawStretchPic(
-			TO_SCRN_X( touch.move_start_x + touch.side * width - GRID_X * size ),
-			TO_SCRN_Y( touch.move_start_y - touch.forward * height - GRID_Y * size ),
-			SCRN_WIDTH( GRID_X * 2 * size ),
-			SCRN_HEIGHT( GRID_Y * 2 * size ),
-			0, 0, 1, 1, touch.joytexture );
+			TO_SCRN_X( touch.cod_joy_cx + touch.cod_joy_ox - GRID_X * size * stick_scale ),
+			TO_SCRN_Y( touch.cod_joy_cy + touch.cod_joy_oy - GRID_Y * size * stick_scale ),
+			SCRN_WIDTH( GRID_X * 2 * size * stick_scale ),
+			SCRN_HEIGHT( GRID_Y * 2 * size * stick_scale ),
+			0, 0, 1, 1, stick_tex );
 	}
 }
 
@@ -1869,6 +2052,8 @@ static void Touch_Motion( int fingerID, float x, float y, float dx, float dy )
 
 		touch.forward = bound( -1, touch.forward, 1 );
 		touch.side = bound( -1, touch.side, 1 );
+
+		Touch_CodUpdateSprint( x, y );
 	}
 
 	// process look
@@ -2018,6 +2203,7 @@ static qboolean Touch_ButtonPress( touchbuttonlist_t *list, touchEventType type,
 							newbutton->finger = -1;
 					}
 
+					Touch_CodStopSprint();
 					Con_DPrintf( S_ERROR "Touch: touch_move on look finger %d!\n", fingerID );
 					continue;
 				}
@@ -2079,6 +2265,7 @@ static qboolean Touch_ButtonPress( touchbuttonlist_t *list, touchEventType type,
 							newbutton->finger = -1;
 					}
 
+					Touch_CodStopSprint();
 					Con_Printf( S_ERROR "touch: touch_look on move finger %d!\n", fingerID );
 					continue;
 				}
@@ -2133,6 +2320,7 @@ static qboolean Touch_ButtonPress( touchbuttonlist_t *list, touchEventType type,
 			// release motion buttons
 			else if( button->type == touch_move || button->type == touch_joy || button->type == touch_dpad )
 			{
+				Touch_CodStopSprint();
 				touch.move_finger = -1;
 				touch.forward = touch.side = 0;
 				touch.move_button = NULL;
@@ -2444,6 +2632,7 @@ void Touch_Shutdown( void )
 {
 	if( !touch.initialized )
 		return;
+	Touch_CodStopSprint();
 	Touch_RemoveAll_f();
 	Cmd_RemoveCommand( "touch_addbutton" );
 	Cmd_RemoveCommand( "touch_removebutton" );
