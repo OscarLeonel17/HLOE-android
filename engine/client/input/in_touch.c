@@ -1856,7 +1856,8 @@ void Touch_Draw( void )
 
 		touch.cod_joy_cx = touch.move_start_x;
 		touch.cod_joy_cy = touch.move_start_y;
-		touch.cod_joy_size = touch_move_indicator.value;
+		/* COD joystick visual size: enlarge the base while preserving the indicator cvar as the enable/scale control. */
+		touch.cod_joy_size = touch_move_indicator.value * 2.0f;
 		lerp = bound( 0.0f, host.frametime * 28.0f, 1.0f );
 		touch.cod_joy_ox += ( target_ox - touch.cod_joy_ox ) * lerp;
 		touch.cod_joy_oy += ( target_oy - touch.cod_joy_oy ) * lerp;
