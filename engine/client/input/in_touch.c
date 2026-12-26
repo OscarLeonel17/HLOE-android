@@ -1819,7 +1819,7 @@ void Touch_Draw( void )
 			Touch_CodStopSprint();
 	}
 
-	if( touch.move_finger != -1 && touch.move_button && !touch.move_stick && touch_move_indicator.value > 0.0f )
+	if( touch.move_finger != -1 && touch.move_button && touch_move_indicator.value > 0.0f )
 	{
 		float width, height, target_ox, target_oy, len, lerp;
 		float sx = touch.side;
@@ -2007,9 +2007,11 @@ static void Touch_Motion( int fingerID, float x, float y, float dx, float dy )
 	}
 
 	// Movement sticks use displacement, including between motion events.
+	// Keep the COD slide-up sprint detector active for this input path too.
 	if( touch.move_stick && fingerID == touch.move_finger )
 	{
 		Touch_StickVector( touch.move_button, x, y, &touch.side, &touch.forward );
+		Touch_CodUpdateSprint( x, y );
 		return;
 	}
 
