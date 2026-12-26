@@ -171,6 +171,9 @@ static CVAR_DEFINE( sxdly_delay, "room_delay", "0.8", 0, "mono delay: delay time
 static int			idsp_dma_speed;
 int			idsp_room;
 static int			room_typeprev;
+static int			hloe_sp_room = 0;
+static float			hloe_sp_muffle = 0.0f;
+static float			hloe_sp_next_check = 0.0f;
 
 // routines
 static int			sxamodl, sxamodr;      // amplitude modulation values
@@ -509,7 +512,7 @@ static void DLY_DoDelay( portable_samplepair_t *paint, int count )
 		if( delay || paint->left || paint->right )
 		{
 			// calculate delayed value from average
-			int val = (( paint->left + paint->right ) >> 1 ) + (( dly->delayfeedback * delay ) >> 8);
+			int val = (( paint->left + paint->right ) >> 1 ) + (( dly->delayfeedback * delay ) >> 8 );
 			val = CLIP16( val );
 
 			if( dly->lp ) // lowpass
@@ -715,7 +718,7 @@ static void RVB_DoReverb( portable_samplepair_t *paint, int count )
 		{
 			int out_l = ( v1 * 17 + v2 * 9 ) >> 4;
 			int out_r = ( v2 * 17 + v1 * 9 ) >> 4;
-			int mul = (int)( ( dsp_coeff_table.value == 1.0f ? 42.0f : 44.0f ) * escale );
+			int mul = (int)( ( dsp_coeff_table.value == 1.0f ? 58.0f : 62.0f ) * escale );
 			out_l = ( out_l * mul ) >> 8;
 			out_r = ( out_r * mul ) >> 8;
 			paint->left = CLIP16( paint->left + out_l );
@@ -828,7 +831,12 @@ static void SX_CheckPresets( void )
 		ClearBits( dsp_coeff_table.flags, FCVAR_CHANGED );
 	}
 
-	idsp_room = cl.local.waterlevel > 2 ? roomwater_type.value : room_type.value;
+	if( cl.local.waterlevel > 2 )
+		idsp_room = roomwater_type.value;
+	else if( s_hloe_sound_physics.value > 0.01f )
+		idsp_room = hloe_sp_room;
+	else
+		idsp_room = room_type.value;
 
 	// don't pass invalid presets
 	idsp_room = bound( 0, idsp_room, MAX_ROOM_TYPES );
@@ -915,6 +923,133 @@ static void SX_HloeWaterFX( portable_samplepair_t *paint, int count )
 	}
 }
 
+static qboolean SX_HloeRayHitsSky( const vec3_t end, const vec3_t dir )
+{
+	if( !cl.worldmodel )
+		return false;
+	vec3_t probe;
+	VectorMA( end, 4.0f, dir, probe );
+	mleaf_t *leaf = Mod_PointInLeaf( probe, cl.worldmodel->nodes, cl.worldmodel );
+	return ( leaf && leaf->contents == CONTENTS_SKY );
+}
+
+void S_HLOE_UpdateSoundPhysics( void )
+{
+	if( s_hloe_sound_physics.value <= 0.01f || !cl.worldmodel || cls.state != ca_active || cl.local.waterlevel > 2 )
+	{
+		hloe_sp_room = 0;
+		hloe_sp_muffle = 0.0f;
+		return;
+	}
+
+	if( host.realtime < hloe_sp_next_check && hloe_sp_next_check - host.realtime < 1.0f )
+		return;
+	hloe_sp_next_check = host.realtime + 0.12f;
+
+	// 7 fast rays around the listener's ears (4 horizontal + up + 2 upper diagonals)
+	static const vec3_t dirs[7] =
+	{
+		{  1.0f,  0.0f,  0.0f },
+		{ -1.0f,  0.0f,  0.0f },
+		{  0.0f,  1.0f,  0.0f },
+		{  0.0f, -1.0f,  0.0f },
+		{  0.0f,  0.0f,  1.0f },
+		{  0.707f,  0.707f, 0.707f },
+		{ -0.707f, -0.707f, 0.707f },
+	};
+
+	const float max_dist = 640.0f;
+	float horiz_sum = 0.0f;
+	float up_dist = max_dist;
+	int sky_hits = 0;
+
+	for( int i = 0; i < 7; i++ )
+	{
+		vec3_t end;
+		VectorMA( snd.origin, max_dist, dirs[i], end );
+		pmtrace_t tr = CL_TraceLine( snd.origin, end, PM_STUDIO_IGNORE );
+		float d = tr.fraction * max_dist;
+
+		if( i < 4 )
+			horiz_sum += d;
+		else if( i == 4 )
+			up_dist = d;
+
+		if( i >= 4 && ( tr.fraction >= 0.99f || SX_HloeRayHitsSky( tr.endpos, dirs[i] )))
+			sky_hits++;
+	}
+
+	float avg_h = horiz_sum * 0.25f;
+	float avg_space = ( horiz_sum + up_dist ) * 0.2f;
+
+	if( sky_hits >= 2 || ( up_dist > 520.0f && avg_h > 340.0f ))
+	{
+		// Open air: clean sound without echo or muffling
+		hloe_sp_room = 0;
+		hloe_sp_muffle = 0.0f;
+	}
+	else if( avg_space < 115.0f && up_dist < 110.0f )
+	{
+		// Very tight space (vent / closet / narrow corner): dry, slightly muffled sound
+		hloe_sp_room = 0;
+		hloe_sp_muffle = bound( 0.0f, ( 115.0f - avg_space ) / 95.0f * 0.48f, 0.48f );
+	}
+	else if( avg_space < 225.0f && up_dist < 195.0f )
+	{
+		// Small corridor / tunnel
+		hloe_sp_room = 5;
+		hloe_sp_muffle = 0.0f;
+	}
+	else if( avg_space < 335.0f )
+	{
+		// Medium enclosed room
+		hloe_sp_room = 17;
+		hloe_sp_muffle = 0.0f;
+	}
+	else if( avg_space < 460.0f )
+	{
+		// Large concrete hall
+		hloe_sp_room = 18;
+		hloe_sp_muffle = 0.0f;
+	}
+	else
+	{
+		// Big cavern / cavernous interior
+		hloe_sp_room = 23;
+		hloe_sp_muffle = 0.0f;
+	}
+}
+
+static void SX_HloeTightSpaceMuffle( portable_samplepair_t *paint, int count )
+{
+	static float lp_l = 0.0f, lp_r = 0.0f;
+	static float smooth_m = 0.0f;
+
+	if( count <= 0 || cl.local.waterlevel > 2 )
+		return;
+
+	float target = ( s_hloe_sound_physics.value > 0.01f ) ? hloe_sp_muffle : 0.0f;
+	if( target <= 0.001f && smooth_m <= 0.002f )
+		return;
+
+	float rate = (float)( snd.format.speed > 0 ? snd.format.speed : SOUND_DMA_SPEED );
+	float step = 1.0f / ( rate * 0.08f );
+
+	for( int i = 0; i < count; i++ )
+	{
+		smooth_m += ( target - smooth_m ) * step;
+		if( smooth_m <= 0.001f )
+			continue;
+		float l = (float)paint[i].left;
+		float r = (float)paint[i].right;
+		float alpha = bound( 0.14f, 0.42f - smooth_m * 0.45f, 0.42f );
+		lp_l += alpha * ( l - lp_l );
+		lp_r += alpha * ( r - lp_r );
+		paint[i].left = CLIP16( (int)( l * ( 1.0f - smooth_m ) + lp_l * smooth_m ));
+		paint[i].right = CLIP16( (int)( r * ( 1.0f - smooth_m ) + lp_r * smooth_m ));
+	}
+}
+
 void SX_RoomFX( portable_samplepair_t *paint, int num_samples )
 {
 	if( !num_samples )
@@ -931,6 +1066,7 @@ void SX_RoomFX( portable_samplepair_t *paint, int num_samples )
 	RVB_DoReverb( paint, num_samples );
 	DLY_DoDelay( paint, num_samples );
 	DLY_DoStereoDelay( paint, num_samples );
+	SX_HloeTightSpaceMuffle( paint, num_samples );
 }
 
 /*
@@ -943,6 +1079,9 @@ SX_ClearState
 void SX_ClearState( void )
 {
 	Cvar_DirectSet( &room_type, "0" );
+	hloe_sp_room = 0;
+	hloe_sp_muffle = 0.0f;
+	hloe_sp_next_check = 0.0f;
 	SX_ReloadRoomFX();
 }
 

@@ -37,19 +37,34 @@ void S_TriggerExplosionTinnitus( float strength )
 		hloe_tinnitus_env = s;
 }
 
+static float HLOE_SoftLimit( float x )
+{
+	const float knee = 26000.0f;
+	const float ceiling = 32500.0f;
+	float ax = ( x < 0.0f ) ? -x : x;
+	if( ax <= knee )
+		return x;
+	float over = ( ax - knee ) / ( ceiling - knee + ax - knee );
+	float out = knee + ( ceiling - knee ) * over;
+	return ( x < 0.0f ) ? -out : out;
+}
+
 static void S_HLOE_MasterAudioFX( portable_samplepair_t *paint, int count )
 {
-	static float bass_l = 0.0f, bass_r = 0.0f;
+	static float sub_l = 0.0f, sub_r = 0.0f;
+	static float kick_l = 0.0f, kick_r = 0.0f;
 	static float clar_l = 0.0f, clar_r = 0.0f;
 	static float muffle_l = 0.0f, muffle_r = 0.0f;
 	static float phase1 = 0.0f, phase2 = 0.0f;
+	static float haas_l[1024], haas_r[1024];
+	static int haas_idx = 0;
 
 	if( count <= 0 )
 		return;
 
-	float bass_gain = bound( 0.0f, s_hloe_bass.value, 2.0f ) * 0.85f;
-	float clar_gain = bound( 0.0f, s_hloe_clarity.value, 2.0f ) * 0.55f;
-	float stereo_add = bound( 0.0f, s_hloe_stereo.value, 2.0f ) * 0.50f;
+	float bass_gain = bound( 0.0f, s_hloe_bass.value, 2.0f ) * 1.45f;
+	float clar_gain = bound( 0.0f, s_hloe_clarity.value, 2.0f ) * 0.65f;
+	float stereo_add = bound( 0.0f, s_hloe_stereo.value, 2.0f ) * 0.85f;
 	float tinn_scale = ( cls.key_dest != key_menu ) ? bound( 0.0f, s_hloe_tinnitus.value, 2.0f ) : 0.0f;
 	qboolean do_tinnitus = ( hloe_tinnitus_env > 0.001f && tinn_scale > 0.01f );
 
@@ -62,6 +77,10 @@ static void S_HLOE_MasterAudioFX( portable_samplepair_t *paint, int count )
 
 	float rate = (float)( snd.format.speed > 0 ? snd.format.speed : SOUND_DMA_SPEED );
 	float dt = 1.0f / rate;
+	float sub_alpha = bound( 0.002f, 2.0f * M_PI_F * 78.0f * dt, 0.25f );
+	float kick_alpha = bound( 0.005f, 2.0f * M_PI_F * 165.0f * dt, 0.35f );
+	float clar_alpha = bound( 0.15f, 2.0f * M_PI_F * 3200.0f * dt, 0.65f );
+	int haas_tap = bound( 64, (int)( rate * 0.012f ), 960 );
 	float dp1 = 2.0f * M_PI_F * 2680.0f * dt;
 	float dp2 = 2.0f * M_PI_F * 3420.0f * dt;
 	float master_vol = S_GetMasterVolume();
@@ -73,26 +92,41 @@ static void S_HLOE_MasterAudioFX( portable_samplepair_t *paint, int count )
 
 		if( bass_gain > 0.001f )
 		{
-			bass_l += 0.016f * ( l - bass_l );
-			bass_r += 0.016f * ( r - bass_r );
-			l += bass_l * bass_gain;
-			r += bass_r * bass_gain;
+			// Dual-band musical bass: deep sub rumble (headphones) + 165 Hz kick punch (music & SFX)
+			sub_l += sub_alpha * ( l - sub_l );
+			sub_r += sub_alpha * ( r - sub_r );
+			kick_l += kick_alpha * ( l - kick_l );
+			kick_r += kick_alpha * ( r - kick_r );
+			l += ( sub_l * 0.70f + ( kick_l - sub_l ) * 0.65f ) * bass_gain;
+			r += ( sub_r * 0.70f + ( kick_r - sub_r ) * 0.65f ) * bass_gain;
 		}
 
 		if( clar_gain > 0.001f )
 		{
-			clar_l += 0.36f * ( l - clar_l );
-			clar_r += 0.36f * ( r - clar_r );
+			clar_l += clar_alpha * ( l - clar_l );
+			clar_r += clar_alpha * ( r - clar_r );
 			l += ( l - clar_l ) * clar_gain;
 			r += ( r - clar_r ) * clar_gain;
 		}
 
 		if( stereo_add > 0.001f )
 		{
+			// Wide Mid/Side enhancement + gentle 12 ms headphone spatializer
 			float mid = 0.5f * ( l + r );
 			float side = 0.5f * ( l - r ) * ( 1.0f + stereo_add );
 			l = mid + side;
 			r = mid - side;
+
+			int rd = ( haas_idx - haas_tap ) & 1023;
+			float dl_in = haas_l[rd];
+			float dr_in = haas_r[rd];
+			haas_l[haas_idx] = l;
+			haas_r[haas_idx] = r;
+			haas_idx = ( haas_idx + 1 ) & 1023;
+
+			float space = bound( 0.0f, stereo_add * 0.14f, 0.22f );
+			l += ( dl_in - dr_in ) * space;
+			r += ( dr_in - dl_in ) * space;
 		}
 
 		if( do_tinnitus )
@@ -105,7 +139,7 @@ static void S_HLOE_MasterAudioFX( portable_samplepair_t *paint, int count )
 			r = r * ( 1.0f - muffle ) + muffle_r * muffle;
 
 			float ring = ( sinf( phase1 ) * 0.65f + sinf( phase2 ) * 0.35f )
-				* ( hloe_tinnitus_env * hloe_tinnitus_env ) * 1250.0f * master_vol * tinn_scale;
+				* ( hloe_tinnitus_env * ( 0.45f + 0.55f * hloe_tinnitus_env )) * 1500.0f * master_vol * tinn_scale;
 			l += ring;
 			r += ring;
 
@@ -114,7 +148,7 @@ static void S_HLOE_MasterAudioFX( portable_samplepair_t *paint, int count )
 			if( phase1 > 6.2831853f ) phase1 -= 6.2831853f;
 			if( phase2 > 6.2831853f ) phase2 -= 6.2831853f;
 
-			hloe_tinnitus_env -= dt * 0.30f;
+			hloe_tinnitus_env -= dt * 0.26f;
 			if( hloe_tinnitus_env <= 0.001f )
 			{
 				hloe_tinnitus_env = 0.0f;
@@ -122,8 +156,8 @@ static void S_HLOE_MasterAudioFX( portable_samplepair_t *paint, int count )
 			}
 		}
 
-		paint[i].left = CLIP16( (int)l );
-		paint[i].right = CLIP16( (int)r );
+		paint[i].left = CLIP16( (int)HLOE_SoftLimit( l ));
+		paint[i].right = CLIP16( (int)HLOE_SoftLimit( r ));
 	}
 }
 

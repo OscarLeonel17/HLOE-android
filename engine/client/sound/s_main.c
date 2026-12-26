@@ -63,12 +63,13 @@ CVAR_DEFINE_AUTO( s_screams_vol, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "indepen
 CVAR_DEFINE_AUTO( s_npc_vol, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "independent NPC and monster SFX volume scale" );
 CVAR_DEFINE_AUTO( s_voice_vol, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "independent NPC/VOX voice dialogue volume scale" );
 CVAR_DEFINE_AUTO( s_sfx_vol, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "independent general SFX volume scale" );
-CVAR_DEFINE_AUTO( s_hloe_bass, "0.35", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "master bass boost (bom bom) for SFX and music" );
-CVAR_DEFINE_AUTO( s_hloe_clarity, "0.30", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "master high-frequency clarity boost for SFX and music" );
-CVAR_DEFINE_AUTO( s_hloe_stereo, "0.35", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "master stereo width enhancer for headphones" );
+CVAR_DEFINE_AUTO( s_hloe_bass, "0.65", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "master bass boost (bom bom) for SFX and music" );
+CVAR_DEFINE_AUTO( s_hloe_clarity, "0.35", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "master high-frequency clarity boost for SFX and music" );
+CVAR_DEFINE_AUTO( s_hloe_stereo, "0.65", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "master stereo width enhancer for headphones" );
 CVAR_DEFINE_AUTO( s_hloe_echo, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "enhanced stereo DSP echo/reverb scale" );
 CVAR_DEFINE_AUTO( s_hloe_water_fx, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "depth-aware underwater lowpass & resonance FX" );
 CVAR_DEFINE_AUTO( s_hloe_tinnitus, "1.0", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "HL2-style explosion ear-ringing & muffled recovery" );
+CVAR_DEFINE_AUTO( s_hloe_sound_physics, "1", FCVAR_ARCHIVE|FCVAR_FILTERABLE, "automatic acoustic reverb & tight-space muffling (Sound Physics)" );
 
 /*
 =============================================================================
@@ -820,6 +821,22 @@ void S_StartSound( const vec3_t pos, int ent, int chan, sound_t handle, float fv
 	}
 
 	SND_Spatialize( target_chan );
+
+	if( cls.state == ca_active && sfx && sfx->name[0] && ( target_chan->leftvol || target_chan->rightvol ) && chan != CHAN_STREAM )
+	{
+		if( Q_stristr( sfx->name, "explode" ) || Q_stristr( sfx->name, "explosion" ) || Q_stristr( sfx->name, "mortar" ))
+		{
+			vec3_t diff;
+			VectorSubtract( pos, snd.origin, diff );
+			float dist = VectorLength( diff );
+			if( dist < 600.0f )
+			{
+				float hit = bound( 0.0f, 1.0f - ( dist / 600.0f ), 1.0f );
+				hit = hit * 0.65f + hit * hit * 0.35f;
+				S_TriggerExplosionTinnitus( hit );
+			}
+		}
+	}
 
 	// If a client can't hear a sound when they FIRST receive the StartSound message,
 	// the client will never be able to hear that sound. This is so that out of
@@ -1708,6 +1725,8 @@ void S_UpdateFrame( struct ref_viewpass_s *rvp )
 	VectorCopy( rvp->vieworigin, snd.origin );
 	AngleVectors( rvp->viewangles, snd.forward, snd.right, snd.up );
 	snd.entnum = rvp->viewentity; // can be camera entity too
+
+	S_HLOE_UpdateSoundPhysics();
 }
 
 /*
@@ -2114,6 +2133,7 @@ qboolean S_Init( void )
 	Cvar_RegisterVariable( &s_hloe_echo );
 	Cvar_RegisterVariable( &s_hloe_water_fx );
 	Cvar_RegisterVariable( &s_hloe_tinnitus );
+	Cvar_RegisterVariable( &s_hloe_sound_physics );
 
 	if( Sys_CheckParm( "-nosound" ))
 	{
