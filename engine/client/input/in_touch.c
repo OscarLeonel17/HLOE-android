@@ -1591,6 +1591,9 @@ static void Touch_StickVector( touch_button_t *button, float x, float y, float *
 
 static void Touch_DrawStickThumb( const touch_button_t *button, byte *color )
 {
+	if( touch.cod_joy_fade > 0.0f && touch_move_indicator.value > 0.0f && touch.state == state_none )
+		return;
+
 	float width = button->x2 - button->x1, height = button->y2 - button->y1;
 	float sx = 0, sy = 0;
 	qboolean active = button->finger == touch.move_finger;
@@ -1843,10 +1846,35 @@ void Touch_Draw( void )
 			sy /= len;
 		}
 
+		if( touch.move_button->type == touch_move )
+		{
+			touch.cod_joy_cx = touch.move_start_x;
+			touch.cod_joy_cy = touch.move_start_y;
+		}
+		else
+		{
+			touch.cod_joy_cx = ( touch.move_button->x1 + touch.move_button->x2 ) * 0.5f;
+			touch.cod_joy_cy = ( touch.move_button->y1 + touch.move_button->y2 ) * 0.5f;
+		}
+
 		if( touch.cod_sprinting )
 		{
-			target_ox = 0.0f;
-			target_oy = -height * 1.15f;
+			const touch_button_t *sprint_btn = Touch_CodFindSprintButton();
+			if( sprint_btn && !FBitSet( sprint_btn->flags, TOUCH_FL_HIDE ))
+			{
+				target_ox = ( sprint_btn->x1 + sprint_btn->x2 ) * 0.5f - touch.cod_joy_cx;
+				target_oy = ( sprint_btn->y1 + sprint_btn->y2 ) * 0.5f - touch.cod_joy_cy;
+			}
+			else
+			{
+				target_ox = 0.0f;
+				target_oy = -height * 1.35f;
+			}
+		}
+		else if( touch.move_button->type == touch_joy )
+		{
+			target_ox = sx * width * 0.54f;
+			target_oy = -sy * height * 0.54f;
 		}
 		else
 		{
@@ -1854,8 +1882,6 @@ void Touch_Draw( void )
 			target_oy = -sy * height;
 		}
 
-		touch.cod_joy_cx = touch.move_start_x;
-		touch.cod_joy_cy = touch.move_start_y;
 		/* COD joystick visual size: enlarge the base while preserving the indicator cvar as the enable/scale control. */
 		touch.cod_joy_size = touch_move_indicator.value * 2.0f;
 		lerp = bound( 0.0f, host.frametime * 28.0f, 1.0f );
@@ -1891,6 +1917,21 @@ void Touch_Draw( void )
 		stick_scale = ( touch.cod_joy_stick_tex > 0 ) ? 0.58f : 1.0f;
 
 		ref.dllFuncs.GL_SetRenderMode( kRenderTransTexture );
+		if( touch.move_button && touch.move_button->type == touch_move )
+		{
+			if( touch.cod_joy_base_tex == -1 )
+				touch.cod_joy_base_tex = Touch_CodLoadTex( "touch/joy_base.tga", "touch/joy_base" );
+			if( touch.cod_joy_base_tex > 0 )
+			{
+				ref.dllFuncs.Color4ub( 255, 255, 255, stick_alpha );
+				ref.dllFuncs.R_DrawStretchPic(
+					TO_SCRN_X( touch.cod_joy_cx - GRID_X * size ),
+					TO_SCRN_Y( touch.cod_joy_cy - GRID_Y * size ),
+					SCRN_WIDTH( GRID_X * 2 * size ),
+					SCRN_HEIGHT( GRID_Y * 2 * size ),
+					0, 0, 1, 1, touch.cod_joy_base_tex );
+			}
+		}
 		ref.dllFuncs.Color4ub( 255, 255, 255, stick_alpha );
 		ref.dllFuncs.R_DrawStretchPic(
 			TO_SCRN_X( touch.cod_joy_cx + touch.cod_joy_ox - GRID_X * size * stick_scale ),
@@ -2204,7 +2245,11 @@ static qboolean Touch_ButtonPress( touchbuttonlist_t *list, touchEventType type,
 				touch.move_button = button;
 
 				if( touch.move_stick )
+				{
+					touch.move_start_x = ( button->x1 + button->x2 ) * 0.5f;
+					touch.move_start_y = ( button->y1 + button->y2 ) * 0.5f;
 					Touch_StickVector( button, x, y, &touch.side, &touch.forward );
+				}
 				else if( button->type == touch_move )
 				{
 					// initial position is first touch
@@ -2341,42 +2386,60 @@ static qboolean Touch_ButtonEdit( touchEventType type, int fingerID, float x, fl
 			return true;
 	}
 
-	// run from end(front) to start(back)
-	for( touch_button_t *button = touch.list_user.last; button; button = button->prev )
+	// Prioritize smaller editable buttons so _joy / Correr inside big _move / _look zones can always be moved
+	if( type == event_down )
 	{
-		if( type == event_down )
+		touch_button_t *best = NULL;
+		float best_area = 999.0f;
+
+		for( touch_button_t *button = touch.list_user.last; button; button = button->prev )
 		{
-			if( x > button->x1 && x < button->x2 && y > button->y1 && y < button->y2 )
+			if( x <= button->x1 || x >= button->x2 || y <= button->y1 || y >= button->y2 )
+				continue;
+
+			// do not edit NOEDIT buttons
+			if( FBitSet( button->flags, TOUCH_FL_NOEDIT ))
+				continue;
+
+			float area = ( button->x2 - button->x1 ) * ( button->y2 - button->y1 );
+			if( button->type == touch_move || button->type == touch_look )
+				area += 10.0f;
+
+			if( area < best_area )
 			{
-				button->finger = fingerID;
-
-				// do not edit NOEDIT buttons
-				if( FBitSet( button->flags, TOUCH_FL_NOEDIT ))
-					continue;
-
-				touch.edit = button;
-				touch.selection = NULL;
-
-				// make button last to bring it up
-				if( button->next && button->type == touch_command )
-				{
-					if( button->prev )
-						button->prev->next = button->next;
-					else
-						touch.list_user.first = button->next;
-
-					button->next->prev = button->prev;
-					touch.list_user.last->next = button;
-					button->prev = touch.list_user.last;
-					button->next = NULL;
-					touch.list_user.last = button;
-				}
-				touch.state = state_edit_move;
-				return true;
+				best_area = area;
+				best = button;
 			}
 		}
 
-		if( type == event_up )
+		if( best )
+		{
+			best->finger = fingerID;
+			touch.edit = best;
+			touch.selection = NULL;
+
+			// bring edited button (including _joy) to front, keep huge move/look zones behind
+			if( best->next && best->type != touch_move && best->type != touch_look )
+			{
+				if( best->prev )
+					best->prev->next = best->next;
+				else
+					touch.list_user.first = best->next;
+
+				best->next->prev = best->prev;
+				touch.list_user.last->next = best;
+				best->prev = touch.list_user.last;
+				best->next = NULL;
+				touch.list_user.last = best;
+			}
+
+			touch.state = state_edit_move;
+			return true;
+		}
+	}
+	else if( type == event_up )
+	{
+		for( touch_button_t *button = touch.list_user.last; button; button = button->prev )
 		{
 			if( fingerID == button->finger )
 				button->finger = -1;
