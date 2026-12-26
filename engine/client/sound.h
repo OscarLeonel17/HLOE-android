@@ -35,10 +35,10 @@ extern poolhandle_t sndpool;
 #define S_RAW_SAMPLES_PRECISION_BITS 14
 
 #define CVOXWORDMAX    64
-
 #define CLIP16( x ) bound( SHRT_MIN + 8, x, SHRT_MAX - 8 )
 
 //====================================================================
+
 #define MAX_DYNAMIC_CHANNELS (60 + NUM_AMBIENTS)
 #define MAX_CHANNELS         (256 + MAX_DYNAMIC_CHANNELS) // Scourge Of Armagon has too many static sounds on hip2m4.bsp
 #define MAX_RAW_CHANNELS     48
@@ -70,6 +70,8 @@ extern convar_t s_hloe_stereo;
 extern convar_t s_hloe_echo;
 extern convar_t s_hloe_water_fx;
 extern convar_t s_hloe_tinnitus;
+extern convar_t s_hloe_sound_physics;
+void S_HLOE_UpdateSoundPhysics( void );
 
 wavdata_t *S_LoadSound( sfx_t *sfx );
 float S_GetMasterVolume( void );
@@ -139,7 +141,6 @@ void S_FreeSounds( void );
 //
 void SND_ForceInitMouth( int entnum );
 void SND_ForceCloseMouth( int entnum );
-
 void SND_MoveMouth8( mouth_t *mouth, int pos, const wavdata_t *sc, int count, qboolean use_loop );
 void SND_MoveMouth16( mouth_t *mouth, int pos, const wavdata_t *sc, int count, qboolean use_loop );
 void SND_MoveMouthRaw( mouth_t *mouth, const portable_samplepair_t *buf, int count );
