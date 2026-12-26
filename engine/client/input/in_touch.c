@@ -1876,27 +1876,28 @@ void Touch_Draw( void )
 	if( touch.cod_joy_fade > 0.0f && touch_move_indicator.value > 0.0f && touch.state == state_none )
 	{
 		float size = touch.cod_joy_size;
-		int base_tex;
-		byte base_alpha = (byte)( 215.0f * touch.cod_joy_fade );
+		float stick_scale;
+		int stick_tex;
+		byte stick_alpha = (byte)( 255.0f * touch.cod_joy_fade );
 
 		if( FBitSet( touch_joy_texture.flags, FCVAR_CHANGED ))
 		{
 			ClearBits( touch_joy_texture.flags, FCVAR_CHANGED );
 			touch.joytexture = ref.dllFuncs.GL_LoadTexture( touch_joy_texture.string, NULL, 0, TF_IMAGE );
 		}
-		if( touch.cod_joy_base_tex == -1 )
-			touch.cod_joy_base_tex = Touch_CodLoadTex( "touch/joy_base.tga", "touch/joy_base" );
-		base_tex = ( touch.cod_joy_base_tex > 0 ) ? touch.cod_joy_base_tex : touch.joytexture;
+		if( touch.cod_joy_stick_tex == -1 )
+			touch.cod_joy_stick_tex = Touch_CodLoadTex( "touch/joy_stick.tga", "touch/joy_stick" );
+		stick_tex = ( touch.cod_joy_stick_tex > 0 ) ? touch.cod_joy_stick_tex : touch.joytexture;
+		stick_scale = ( touch.cod_joy_stick_tex > 0 ) ? 0.58f : 1.0f;
 
 		ref.dllFuncs.GL_SetRenderMode( kRenderTransTexture );
-		ref.dllFuncs.Color4ub( 255, 255, 255, base_alpha );
+		ref.dllFuncs.Color4ub( 255, 255, 255, stick_alpha );
 		ref.dllFuncs.R_DrawStretchPic(
-			TO_SCRN_X( touch.cod_joy_cx - GRID_X * size ),
-			TO_SCRN_Y( touch.cod_joy_cy - GRID_Y * size ),
-			SCRN_WIDTH( GRID_X * 2 * size ),
-			SCRN_HEIGHT( GRID_Y * 2 * size ),
-			0, 0, 1, 1, base_tex );
-
+			TO_SCRN_X( touch.cod_joy_cx + touch.cod_joy_ox - GRID_X * size * stick_scale ),
+			TO_SCRN_Y( touch.cod_joy_cy + touch.cod_joy_oy - GRID_Y * size * stick_scale ),
+			SCRN_WIDTH( GRID_X * 2 * size * stick_scale ),
+			SCRN_HEIGHT( GRID_Y * 2 * size * stick_scale ),
+			0, 0, 1, 1, stick_tex );
 	}
 }
 
