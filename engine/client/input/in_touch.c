@@ -1821,16 +1821,20 @@ void Touch_Draw( void )
 
 	if( touch.move_finger != -1 && touch.move_button && touch_move_indicator.value > 0.0f )
 	{
-		float target_ox, target_oy, len, lerp;
+		float width, height, target_ox, target_oy, len, lerp;
 		float sx = touch.side;
 		float sy = touch.forward;
 
-		/* Keep the thumb travel proportional to the visible base, not the tiny
-		 * movement-zone sensitivity values. This makes it behave like a real
-		 * analog lever and keeps the thumb inside the circular base. */
-		touch.cod_joy_size = touch_move_indicator.value * 2.0f;
-		touch.cod_joy_cx = touch.move_start_x;
-		touch.cod_joy_cy = touch.move_start_y;
+		if( touch.move_button->type == touch_move )
+		{
+			width = touch_sidezone.value;
+			height = touch_forwardzone.value;
+		}
+		else
+		{
+			width = ( touch.move_button->x2 - touch.move_button->x1 ) * 0.5f;
+			height = ( touch.move_button->y2 - touch.move_button->y1 ) * 0.5f;
+		}
 
 		len = sqrtf( sx * sx + sy * sy );
 		if( len > 1.0f )
@@ -1839,17 +1843,21 @@ void Touch_Draw( void )
 			sy /= len;
 		}
 
-		/* 0.58 leaves a small margin so the whole stick stays within the base. */
 		if( touch.cod_sprinting )
 		{
 			target_ox = 0.0f;
-			target_oy = -GRID_Y * touch.cod_joy_size * 0.58f;
+			target_oy = -height * 1.15f;
 		}
 		else
 		{
-			target_ox = sx * GRID_X * touch.cod_joy_size * 0.58f;
-			target_oy = -sy * GRID_Y * touch.cod_joy_size * 0.58f;
+			target_ox = sx * width;
+			target_oy = -sy * height;
 		}
+
+		touch.cod_joy_cx = touch.move_start_x;
+		touch.cod_joy_cy = touch.move_start_y;
+		/* COD joystick visual size: enlarge the base while preserving the indicator cvar as the enable/scale control. */
+		touch.cod_joy_size = touch_move_indicator.value * 2.0f;
 		lerp = bound( 0.0f, host.frametime * 28.0f, 1.0f );
 		touch.cod_joy_ox += ( target_ox - touch.cod_joy_ox ) * lerp;
 		touch.cod_joy_oy += ( target_oy - touch.cod_joy_oy ) * lerp;
@@ -1868,10 +1876,8 @@ void Touch_Draw( void )
 	if( touch.cod_joy_fade > 0.0f && touch_move_indicator.value > 0.0f && touch.state == state_none )
 	{
 		float size = touch.cod_joy_size;
-		int base_tex, stick_tex;
-		float stick_scale;
+		int base_tex;
 		byte base_alpha = (byte)( 215.0f * touch.cod_joy_fade );
-		byte stick_alpha = (byte)( 255.0f * touch.cod_joy_fade );
 
 		if( FBitSet( touch_joy_texture.flags, FCVAR_CHANGED ))
 		{
@@ -1880,12 +1886,7 @@ void Touch_Draw( void )
 		}
 		if( touch.cod_joy_base_tex == -1 )
 			touch.cod_joy_base_tex = Touch_CodLoadTex( "touch/joy_base.tga", "touch/joy_base" );
-		if( touch.cod_joy_stick_tex == -1 )
-			touch.cod_joy_stick_tex = Touch_CodLoadTex( "touch/joy_stick.tga", "touch/joy_stick" );
-
 		base_tex = ( touch.cod_joy_base_tex > 0 ) ? touch.cod_joy_base_tex : touch.joytexture;
-		stick_tex = ( touch.cod_joy_stick_tex > 0 ) ? touch.cod_joy_stick_tex : touch.joytexture;
-		stick_scale = ( touch.cod_joy_stick_tex > 0 ) ? 0.58f : 1.0f;
 
 		ref.dllFuncs.GL_SetRenderMode( kRenderTransTexture );
 		ref.dllFuncs.Color4ub( 255, 255, 255, base_alpha );
@@ -1896,13 +1897,6 @@ void Touch_Draw( void )
 			SCRN_HEIGHT( GRID_Y * 2 * size ),
 			0, 0, 1, 1, base_tex );
 
-		ref.dllFuncs.Color4ub( 255, 255, 255, stick_alpha );
-		ref.dllFuncs.R_DrawStretchPic(
-			TO_SCRN_X( touch.cod_joy_cx + touch.cod_joy_ox - GRID_X * size * stick_scale ),
-			TO_SCRN_Y( touch.cod_joy_cy + touch.cod_joy_oy - GRID_Y * size * stick_scale ),
-			SCRN_WIDTH( GRID_X * 2 * size * stick_scale ),
-			SCRN_HEIGHT( GRID_Y * 2 * size * stick_scale ),
-			0, 0, 1, 1, stick_tex );
 	}
 }
 
