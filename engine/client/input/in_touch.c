@@ -1821,20 +1821,16 @@ void Touch_Draw( void )
 
 	if( touch.move_finger != -1 && touch.move_button && touch_move_indicator.value > 0.0f )
 	{
-		float width, height, target_ox, target_oy, len, lerp;
+		float target_ox, target_oy, len, lerp;
 		float sx = touch.side;
 		float sy = touch.forward;
 
-		if( touch.move_button->type == touch_move )
-		{
-			width = touch_sidezone.value;
-			height = touch_forwardzone.value;
-		}
-		else
-		{
-			width = ( touch.move_button->x2 - touch.move_button->x1 ) * 0.5f;
-			height = ( touch.move_button->y2 - touch.move_button->y1 ) * 0.5f;
-		}
+		/* Keep the thumb travel proportional to the visible base, not the tiny
+		 * movement-zone sensitivity values. This makes it behave like a real
+		 * analog lever and keeps the thumb inside the circular base. */
+		touch.cod_joy_size = touch_move_indicator.value * 2.0f;
+		touch.cod_joy_cx = touch.move_start_x;
+		touch.cod_joy_cy = touch.move_start_y;
 
 		len = sqrtf( sx * sx + sy * sy );
 		if( len > 1.0f )
@@ -1843,21 +1839,17 @@ void Touch_Draw( void )
 			sy /= len;
 		}
 
+		/* 0.58 leaves a small margin so the whole stick stays within the base. */
 		if( touch.cod_sprinting )
 		{
 			target_ox = 0.0f;
-			target_oy = -height * 1.15f;
+			target_oy = -GRID_Y * touch.cod_joy_size * 0.58f;
 		}
 		else
 		{
-			target_ox = sx * width;
-			target_oy = -sy * height;
+			target_ox = sx * GRID_X * touch.cod_joy_size * 0.58f;
+			target_oy = -sy * GRID_Y * touch.cod_joy_size * 0.58f;
 		}
-
-		touch.cod_joy_cx = touch.move_start_x;
-		touch.cod_joy_cy = touch.move_start_y;
-		/* COD joystick visual size: enlarge the base while preserving the indicator cvar as the enable/scale control. */
-		touch.cod_joy_size = touch_move_indicator.value * 2.0f;
 		lerp = bound( 0.0f, host.frametime * 28.0f, 1.0f );
 		touch.cod_joy_ox += ( target_ox - touch.cod_joy_ox ) * lerp;
 		touch.cod_joy_oy += ( target_oy - touch.cod_joy_oy ) * lerp;
