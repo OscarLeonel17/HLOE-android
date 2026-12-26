@@ -41,11 +41,12 @@ static TEMPENTITY *cl_tempents = NULL;		// entities pool
 
 static model_t *cl_sprite_muzzleflash[MAX_MUZZLEFLASH];	// muzzle flashes
 static model_t *cl_sprite_ricochet = NULL;
+static model_t *cl_sprite_watersplash = NULL;
 static model_t *cl_sprite_glow = NULL;
 model_t        *cl_sprite_dot = NULL;
 model_t        *cl_sprite_shell = NULL;
 static CVAR_DEFINE_AUTO( cl_hloe_exp_hit, "0", 0, "internal HLOE explosion concussion intensity" );
-static CVAR_DEFINE_AUTO( cl_hloe_muzzle_light, "1", FCVAR_ARCHIVE, "subtle warm dynamic light flash when firing weapons" );
+static CVAR_DEFINE_AUTO( cl_hloe_muzzle_light, "1.0", FCVAR_ARCHIVE, "warm dynamic light flash intensity when firing weapons (0 to 4)" );
 
 static const char *const cl_default_sprites[] =
 {
@@ -78,6 +79,9 @@ void CL_LoadClientSprites( void )
 	cl_sprite_glow = CL_LoadClientSprite( cl_default_sprites[4] );
 	cl_sprite_ricochet = CL_LoadClientSprite( cl_default_sprites[5] );
 	cl_sprite_shell = CL_LoadClientSprite( cl_default_sprites[6] );
+	if( FS_FileExists( "sprites/hloe_splash.spr", false ))
+		cl_sprite_watersplash = CL_LoadClientSprite( "sprites/hloe_splash.spr" );
+	else cl_sprite_watersplash = NULL;
 }
 
 /*
@@ -846,17 +850,75 @@ void GAME_EXPORT R_MuzzleFlash( const vec3_t pos, int type )
 
 	if( cl_hloe_muzzle_light.value > 0.01f && !Cvar_VariableInteger( "r_potato" ) && Cvar_VariableInteger( "r_hloe_fx" ) && Cvar_VariableInteger( "r_dynamic" ))
 	{
+		float ml = bound( 0.0f, cl_hloe_muzzle_light.value, 4.0f );
 		dlight_t *dl = CL_AllocDlight( 0 );
 		if( dl )
 		{
 			VectorCopy( pos, dl->origin );
-			dl->radius = bound( 90.0f, 110.0f + scale * 65.0f, 185.0f );
+			dl->radius = bound( 60.0f, ( 95.0f + scale * 55.0f ) * ( 0.55f + 0.65f * ml ), 520.0f );
 			dl->color.r = 255;
-			dl->color.g = 205;
-			dl->color.b = 105;
-			dl->die = cl.time + 0.07f;
-			dl->decay = 1500.0f;
-			dl->minlight = 0;
+			dl->color.g = (byte)bound( 175, (int)( 195.0f + ml * 12.0f ), 240 );
+			dl->color.b = (byte)bound( 90, (int)( 100.0f + ml * 16.0f ), 165 );
+			dl->die = cl.time + 0.06f + ml * 0.025f;
+			dl->decay = 1200.0f / ( 0.6f + 0.4f * ml );
+			dl->minlight = ( ml >= 2.0f ) ? 1 : 0;
+		}
+	}
+
+	if( cl_sprite_watersplash )
+	{
+		vec3_t eye, fwd, end, prev, cur, hitpos;
+		VectorAdd( cl.simorg, cl.viewheight, eye );
+		vec3_t eyeDiff;
+		VectorSubtract( pos, eye, eyeDiff );
+		int eyeCnt = PM_CL_PointContents( eye, NULL );
+		int posCnt = PM_CL_PointContents( pos, NULL );
+		if( VectorLength( eyeDiff ) < 96.0f &&
+			eyeCnt != CONTENTS_WATER && eyeCnt != CONTENTS_SLIME && eyeCnt != CONTENTS_LAVA &&
+			posCnt != CONTENTS_WATER && posCnt != CONTENTS_SLIME && posCnt != CONTENTS_LAVA )
+		{
+			vec3_t traceDiff;
+			AngleVectors( cl.viewangles, fwd, NULL, NULL );
+			VectorMA( eye, 2048.0f, fwd, end );
+			pmtrace_t tr = CL_TraceLine( eye, end, PM_STUDIO_IGNORE );
+			VectorSubtract( tr.endpos, eye, traceDiff );
+			float total = VectorLength( traceDiff );
+			VectorCopy( eye, prev );
+			for( float d = 24.0f; d <= total; d += 24.0f )
+			{
+				VectorMA( eye, d, fwd, cur );
+				int cnt = PM_CL_PointContents( cur, NULL );
+				if( cnt == CONTENTS_WATER || cnt == CONTENTS_SLIME )
+				{
+					vec3_t lo, hi, mid;
+					VectorCopy( prev, lo );
+					VectorCopy( cur, hi );
+					for( int s = 0; s < 5; s++ )
+					{
+						VectorLerp( lo, 0.5f, hi, mid );
+						int mc = PM_CL_PointContents( mid, NULL );
+						if( mc == CONTENTS_WATER || mc == CONTENTS_SLIME )
+							VectorCopy( mid, hi );
+						else
+							VectorCopy( mid, lo );
+					}
+					VectorCopy( hi, hitpos );
+					hitpos[2] += 10.0f;
+					TEMPENTITY *sp = CL_TempEntAlloc( hitpos, cl_sprite_watersplash );
+					if( sp )
+					{
+						sp->entity.curstate.rendermode = kRenderTransAlpha;
+						sp->entity.curstate.renderamt = 235;
+						sp->entity.curstate.framerate = 18.0f;
+						sp->entity.curstate.scale = COM_RandomFloat( 0.45f, 0.72f );
+						sp->entity.curstate.frame = 0;
+						sp->flags |= FTENT_SPRANIMATE;
+						sp->die = cl.time + ( ( sp->frameMax > 0 ) ? ( (float)( sp->frameMax + 1 ) / 18.0f ) : 0.45f );
+					}
+					break;
+				}
+				VectorCopy( cur, prev );
+			}
 		}
 	}
 
@@ -1645,10 +1707,12 @@ void GAME_EXPORT R_Explosion( vec3_t pos, int model, float scale, float framerat
 		float dist, hit;
 		VectorSubtract( pos, cl.simorg, diff );
 		dist = VectorLength( diff );
-		if( dist < 420.0f )
+		if( dist < 600.0f )
 		{
-			hit = bound( 0.0f, 1.0f - ( dist / 420.0f ), 1.0f );
-			hit = hit * hit * 0.65f + hit * 0.35f;
+			hit = bound( 0.0f, 1.0f - ( dist / 600.0f ), 1.0f );
+			hit = hit * 0.65f + hit * hit * 0.35f;
+			if( dist < 320.0f && hit < 0.35f )
+				hit = 0.35f;
 			if( hit > cl_hloe_exp_hit.value )
 				Cvar_DirectSetValue( &cl_hloe_exp_hit, hit );
 			S_TriggerExplosionTinnitus( hit );
@@ -1959,6 +2023,19 @@ void CL_ParseTempEntity( sizebuf_t *msg, connprotocol_t proto )
 			hSound = S_RegisterSound( name );
 			S_StartSound( pos, -1, CHAN_AUTO, hSound, VOL_NORM, 1.0f, PITCH_NORM, 0 );
 		}
+		{
+			vec3_t diff;
+			VectorSubtract( pos, cl.simorg, diff );
+			float dist = VectorLength( diff );
+			if( dist < 600.0f )
+			{
+				float hit = bound( 0.0f, 1.0f - ( dist / 600.0f ), 1.0f );
+				hit = hit * 0.65f + hit * hit * 0.35f;
+				if( hit > cl_hloe_exp_hit.value )
+					Cvar_DirectSetValue( &cl_hloe_exp_hit, hit );
+				S_TriggerExplosionTinnitus( hit );
+			}
+		}
 		break;
 	case TE_SMOKE:
 		pos[0] = MSG_ReadCoord( pbuf );
@@ -2015,6 +2092,19 @@ void CL_ParseTempEntity( sizebuf_t *msg, connprotocol_t proto )
 		{
 			hSound = S_RegisterSound( name );
 			S_StartSound( pos, -1, CHAN_AUTO, hSound, VOL_NORM, 1.0f, PITCH_NORM, 0 );
+		}
+		{
+			vec3_t diff;
+			VectorSubtract( pos, cl.simorg, diff );
+			float dist = VectorLength( diff );
+			if( dist < 600.0f )
+			{
+				float hit = bound( 0.0f, 1.0f - ( dist / 600.0f ), 1.0f );
+				hit = hit * 0.65f + hit * hit * 0.35f;
+				if( hit > cl_hloe_exp_hit.value )
+					Cvar_DirectSetValue( &cl_hloe_exp_hit, hit );
+				S_TriggerExplosionTinnitus( hit );
+			}
 		}
 		break;
 	case TE_BSPDECAL:
