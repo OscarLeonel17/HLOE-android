@@ -25,7 +25,6 @@ private:
 	CMenuSlider   echoFx;
 	CMenuSlider   waterAudio;
 	CMenuSlider   tinnitus;
-
 	CMenuSlider   ambientVol;
 	CMenuSlider   stepsVol;
 	CMenuSlider   weaponsVol;
@@ -34,6 +33,7 @@ private:
 	CMenuSlider   voiceVol;
 	CMenuSlider   sfxVol;
 	CMenuCheckBox lerping;
+	CMenuCheckBox soundPhysics;
 };
 
 void CMenuHloeAudio::GetConfig( void )
@@ -52,13 +52,14 @@ void CMenuHloeAudio::GetConfig( void )
 	voiceVol.LinkCvar( "s_voice_vol" );
 	sfxVol.LinkCvar( "s_sfx_vol" );
 	lerping.LinkCvar( "s_lerping" );
+	soundPhysics.LinkCvar( "s_hloe_sound_physics" );
 }
 
 void CMenuHloeAudio::ResetDefaults( void )
 {
-	EngFuncs::CvarSetValue( "s_hloe_bass", 0.35f );
-	EngFuncs::CvarSetValue( "s_hloe_clarity", 0.30f );
-	EngFuncs::CvarSetValue( "s_hloe_stereo", 0.35f );
+	EngFuncs::CvarSetValue( "s_hloe_bass", 0.65f );
+	EngFuncs::CvarSetValue( "s_hloe_clarity", 0.35f );
+	EngFuncs::CvarSetValue( "s_hloe_stereo", 0.65f );
 	EngFuncs::CvarSetValue( "s_hloe_echo", 1.0f );
 	EngFuncs::CvarSetValue( "s_hloe_water_fx", 1.0f );
 	EngFuncs::CvarSetValue( "s_hloe_tinnitus", 1.0f );
@@ -70,6 +71,7 @@ void CMenuHloeAudio::ResetDefaults( void )
 	EngFuncs::CvarSetValue( "s_voice_vol", 1.0f );
 	EngFuncs::CvarSetValue( "s_sfx_vol", 1.0f );
 	EngFuncs::CvarSetValue( "s_lerping", 1.0f );
+	EngFuncs::CvarSetValue( "s_hloe_sound_physics", 1.0f );
 	GetConfig();
 }
 
@@ -89,6 +91,7 @@ void CMenuHloeAudio::SaveAndPopMenu( void )
 	voiceVol.WriteCvar();
 	sfxVol.WriteCvar();
 	lerping.WriteCvar();
+	soundPhysics.WriteCvar();
 
 	CMenuFramework::SaveAndPopMenu();
 }
@@ -136,7 +139,13 @@ void CMenuHloeAudio::_Init( void )
 
 	lerping.szName = "Nitidez WAV (Interpolacion)";
 	lerping.onChanged = CMenuEditable::WriteCvarCb;
-	lerping.SetCoord( 310, 615 );
+	lerping.SetSize( 28, 28 );
+	lerping.SetCoord( 310, 602 );
+
+	soundPhysics.szName = "Sound Physics (Eco Auto)";
+	soundPhysics.onChanged = CMenuEditable::WriteCvarCb;
+	soundPhysics.SetSize( 28, 28 );
+	soundPhysics.SetCoord( 310, 640 );
 
 	// Right column: Independent Sound Category Volumes
 	ambientVol.szName = "Vol. Ambiente";
@@ -191,6 +200,7 @@ void CMenuHloeAudio::_Init( void )
 	AddItem( waterAudio );
 	AddItem( tinnitus );
 	AddItem( lerping );
+	AddItem( soundPhysics );
 	AddItem( ambientVol );
 	AddItem( stepsVol );
 	AddItem( weaponsVol );

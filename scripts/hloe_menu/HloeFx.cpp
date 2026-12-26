@@ -38,7 +38,7 @@ private:
 	CMenuCheckBox tonemapEnable;
 	CMenuCheckBox waterEnable;
 	CMenuCheckBox vmLight;
-	CMenuCheckBox muzzleLight;
+	CMenuSlider   muzzleLight;
 	CMenuCheckBox flashlight;
 	CMenuCheckBox dynamicLights;
 	CMenuCheckBox shadows;
@@ -62,7 +62,6 @@ void CMenuHloeFx::GetConfig( void )
 	motionBlur.LinkCvar( "r_hloe_blur" );
 	expBlur.LinkCvar( "r_hloe_exp_blur" );
 	aimBlur.LinkCvar( "r_hloe_aim_blur" );
-
 	waterFx.LinkCvar( "r_hloe_water" );
 	lightingAmbient.LinkCvar( "r_lighting_ambient" );
 	sceneScale.LinkCvar( "r_scene_scale" );
@@ -148,6 +147,7 @@ void CMenuHloeFx::SaveAndPopMenu( void )
 	lightingAmbient.WriteCvar();
 	sceneScale.WriteCvar();
 	decals.WriteCvar();
+
 	hloeFx.WriteCvar();
 	bloomEnable.WriteCvar();
 	blurEnable.WriteCvar();
@@ -222,63 +222,64 @@ void CMenuHloeFx::_Init( void )
 	expBlur.SetCoord( 290, 666 );
 	expBlur.size.w = 275;
 
-	// Right top: checkboxes in 2 spacious columns
+	// Right top: 10 checkboxes in 2 spacious columns (5 rows)
 	hloeFx.szName = "HLOE FX";
 	hloeFx.onChanged = VoidCb( &CMenuHloeFx::OnHloeFxChanged );
 	hloeFx.SetSize( 28, 28 );
-	hloeFx.SetCoord( 595, 174 );
+	hloeFx.SetCoord( 595, 166 );
 
 	bloomEnable.szName = "Bloom (FPS)";
 	bloomEnable.onChanged = CMenuEditable::WriteCvarCb;
 	bloomEnable.SetSize( 28, 28 );
-	bloomEnable.SetCoord( 595, 210 );
+	bloomEnable.SetCoord( 595, 200 );
 
 	blurEnable.szName = "Blur cam/exp";
 	blurEnable.onChanged = CMenuEditable::WriteCvarCb;
 	blurEnable.SetSize( 28, 28 );
-	blurEnable.SetCoord( 595, 246 );
+	blurEnable.SetCoord( 595, 234 );
 
 	tonemapEnable.szName = "Oscuros GTA";
 	tonemapEnable.onChanged = CMenuEditable::WriteCvarCb;
 	tonemapEnable.SetSize( 28, 28 );
-	tonemapEnable.SetCoord( 595, 282 );
+	tonemapEnable.SetCoord( 595, 268 );
 
 	waterEnable.szName = "Efectos mar";
 	waterEnable.onChanged = CMenuEditable::WriteCvarCb;
 	waterEnable.SetSize( 28, 28 );
-	waterEnable.SetCoord( 595, 318 );
+	waterEnable.SetCoord( 595, 302 );
 
 	vmLight.szName = "Luz armas";
 	vmLight.onChanged = CMenuEditable::WriteCvarCb;
 	vmLight.SetSize( 28, 28 );
-	vmLight.SetCoord( 595, 354 );
-
-	muzzleLight.szName = "Luz disparo";
-	muzzleLight.onChanged = CMenuEditable::WriteCvarCb;
-	muzzleLight.SetSize( 28, 28 );
-	muzzleLight.SetCoord( 805, 174 );
+	vmLight.SetCoord( 805, 166 );
 
 	flashlight.szName = "Linterna HL2";
 	flashlight.onChanged = CMenuEditable::WriteCvarCb;
 	flashlight.SetSize( 28, 28 );
-	flashlight.SetCoord( 805, 210 );
+	flashlight.SetCoord( 805, 200 );
 
 	dynamicLights.szName = "Luces dinam.";
 	dynamicLights.onChanged = CMenuEditable::WriteCvarCb;
 	dynamicLights.SetSize( 28, 28 );
-	dynamicLights.SetCoord( 805, 246 );
+	dynamicLights.SetCoord( 805, 234 );
 
 	shadows.szName = "Sombras suelo";
 	shadows.onChanged = CMenuEditable::WriteCvarCb;
 	shadows.SetSize( 28, 28 );
-	shadows.SetCoord( 805, 282 );
+	shadows.SetCoord( 805, 268 );
 
 	potatoMode.szName = "Modo Papa";
 	potatoMode.onChanged = VoidCb( &CMenuHloeFx::OnPotatoChanged );
 	potatoMode.SetSize( 28, 28 );
-	potatoMode.SetCoord( 805, 318 );
+	potatoMode.SetCoord( 805, 302 );
 
-	// Right bottom: 5 sliders aligned with left column
+	// Right bottom: 6 sliders aligned row-for-row with left column
+	muzzleLight.szName = "Luz al disparar";
+	muzzleLight.Setup( 0.0f, 4.0f, 0.1f );
+	muzzleLight.onChanged = CMenuEditable::WriteCvarCb;
+	muzzleLight.SetCoord( 595, 381 );
+	muzzleLight.size.w = 320;
+
 	aimBlur.szName = "Blur recarga/apuntar";
 	aimBlur.Setup( 0.0f, 2.0f, 0.05f );
 	aimBlur.onChanged = CMenuEditable::WriteCvarCb;
