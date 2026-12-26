@@ -2764,28 +2764,187 @@ original GoldSrc code and used in some mods to enable
 studio shadows with some asm tricks
 ===============
 */
+static int hloe_shadow_tex = 0;
+
+static void GL_InitHloeShadowTexture( void )
+{
+	byte pixels[64 * 64 * 4];
+	for( int y = 0; y < 64; y++ )
+	{
+		float dy = ( (float)y + 0.5f ) / 32.0f - 1.0f;
+		for( int x = 0; x < 64; x++ )
+		{
+			float dx = ( (float)x + 0.5f ) / 32.0f - 1.0f;
+			float r2 = dx * dx + dy * dy;
+			float a = 0.0f;
+			if( r2 < 1.0f )
+			{
+				float fall = 1.0f - r2;
+				a = fall * fall;
+			}
+			int idx = ( y * 64 + x ) * 4;
+			pixels[idx + 0] = 0;
+			pixels[idx + 1] = 0;
+			pixels[idx + 2] = 0;
+			pixels[idx + 3] = (byte)bound( 0, (int)( a * 255.0f ), 255 );
+		}
+	}
+	hloe_shadow_tex = GL_CreateTexture( "*hloe_shadow", 64, 64, pixels, TF_NOMIPMAP|TF_CLAMP|TF_HAS_ALPHA );
+}
+
 static void GL_StudioDrawShadow( void )
 {
+	static int s_last_shadow_frame = -1;
+	static cl_entity_t *s_last_shadow_ent = NULL;
+
 	pglDepthMask( GL_TRUE );
 
-	if( r_shadows.value && g_studio.rendermode != kRenderTransAdd && !FBitSet( RI.currentmodel->flags, STUDIO_AMBIENT_LIGHT ))
+	if( !r_shadows.value || g_studio.rendermode == kRenderTransAdd || !RI.currentmodel || !m_pStudioHeader )
+		return;
+
+	if( FBitSet( RI.currentmodel->flags, STUDIO_AMBIENT_LIGHT ))
+		return;
+
+	if( FBitSet( RI.currententity->curstate.effects, EF_NOSHADOW ))
+		return;
+
+	if( RI.currententity == tr.viewent )
+		return;
+
+	// Draw only once per entity per frame (avoids dark stacking across bodyparts)
+	if( s_last_shadow_frame == tr.framecount && s_last_shadow_ent == RI.currententity )
+		return;
+	s_last_shadow_frame = tr.framecount;
+	s_last_shadow_ent = RI.currententity;
+
+	if( !hloe_shadow_tex )
+		GL_InitHloeShadowTexture();
+
+	if( !hloe_shadow_tex )
+		return;
+
+	// Compute real world-space bounds from current animated bones (handles standing, crouching, dead NPCs)
+	vec3_t minp, maxp, center;
+	int nbones = Q_min( m_pStudioHeader->numbones, MAXSTUDIOBONES );
+	if( nbones > 0 )
 	{
-		float	color = 1.0f - (tr.blend * 0.5f);
-
-		pglDisable( GL_TEXTURE_2D );
-		pglBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
-		pglEnable( GL_BLEND );
-		pglColor4f( 0.0f, 0.0f, 0.0f, 1.0f - color );
-
-		pglDepthFunc( GL_LESS );
-		R_StudioDrawPointsShadow();
-		pglDepthFunc( GL_LEQUAL );
-
-		pglEnable( GL_TEXTURE_2D );
-		pglDisable( GL_BLEND );
-		pglColor4f( 1.0f, 1.0f, 1.0f, 1.0f );
-		pglShadeModel( GL_SMOOTH );
+		VectorSet( minp, g_studio.bonestransform[0][0][3], g_studio.bonestransform[0][1][3], g_studio.bonestransform[0][2][3] );
+		VectorCopy( minp, maxp );
+		for( int b = 1; b < nbones; b++ )
+		{
+			float bx = g_studio.bonestransform[b][0][3];
+			float by = g_studio.bonestransform[b][1][3];
+			float bz = g_studio.bonestransform[b][2][3];
+			if( bx < minp[0] ) minp[0] = bx;
+			if( by < minp[1] ) minp[1] = by;
+			if( bz < minp[2] ) minp[2] = bz;
+			if( bx > maxp[0] ) maxp[0] = bx;
+			if( by > maxp[1] ) maxp[1] = by;
+			if( bz > maxp[2] ) maxp[2] = bz;
+		}
+		VectorAverage( minp, maxp, center );
 	}
+	else
+	{
+		VectorCopy( RI.currententity->origin, center );
+		VectorAdd( center, RI.currentmodel->mins, minp );
+		VectorAdd( center, RI.currentmodel->maxs, maxp );
+	}
+
+	float height = maxp[2] - minp[2];
+	float span_x = maxp[0] - minp[0];
+	float span_y = maxp[1] - minp[1];
+	float max_span = Q_max( span_x, span_y );
+
+	// Skip tiny debris / shell casings
+	if( height < 3.0f && max_span < 8.0f )
+		return;
+
+	// Always trace straight DOWN to the real floor (never hits ceiling or uses stale lightspot)
+	vec3_t start, end;
+	start[0] = center[0];
+	start[1] = center[1];
+	start[2] = minp[2] + bound( 12.0f, height * 0.45f, 36.0f );
+	end[0] = center[0];
+	end[1] = center[1];
+	end[2] = minp[2] - 128.0f;
+
+	pmtrace_t trace = gEngfuncs.CL_TraceLine( start, end, PM_WORLD_ONLY );
+	if( trace.allsolid || trace.startsolid || trace.fraction >= 1.0f || trace.plane.normal[2] < 0.35f )
+		return;
+
+	float dz = minp[2] - trace.endpos[2];
+	if( dz < -16.0f || dz > 110.0f )
+		return;
+
+	float h_fade = bound( 0.0f, 1.0f - ( Q_max( 0.0f, dz ) / 110.0f ), 1.0f );
+	float alpha = 0.56f * tr.blend * h_fade;
+	if( height < 18.0f )
+		alpha *= 0.65f; // softer shadow for weapons/props on floor
+	if( alpha <= 0.02f )
+		return;
+
+	// Compact, un-stretched shadow radii adapted to standing vs lying pose
+	float rx, ry;
+	if( RI.currententity->player || height >= 36.0f )
+	{
+		rx = bound( 16.0f, span_x * 0.52f, 28.0f );
+		ry = bound( 16.0f, span_y * 0.52f, 28.0f );
+	}
+	else
+	{
+		rx = bound( 7.0f, span_x * 0.56f, 34.0f );
+		ry = bound( 7.0f, span_y * 0.56f, 34.0f );
+	}
+
+	// Gentle dynamic shift along horizontal light direction
+	float shift_scale = bound( 2.0f, 4.0f + Q_max( 0.0f, dz ) * 0.14f, 10.0f );
+	vec3_t base;
+	VectorCopy( trace.endpos, base );
+	base[0] -= bound( -1.0f, g_studio.lightvec[0], 1.0f ) * shift_scale;
+	base[1] -= bound( -1.0f, g_studio.lightvec[1], 1.0f ) * shift_scale;
+	VectorMA( base, 0.85f, trace.plane.normal, base );
+
+	// Build floor-aligned tangent axes so slopes/ramps/stairs hug cleanly
+	vec3_t n, r, f;
+	VectorCopy( trace.plane.normal, n );
+	VectorSet( r, n[2], 0.0f, -n[0] );
+	VectorNormalize( r );
+	CrossProduct( n, r, f );
+	VectorNormalize( f );
+
+	vec3_t p0, p1, p2, p3;
+	for( int i = 0; i < 3; i++ )
+	{
+		p0[i] = base[i] - r[i] * rx - f[i] * ry;
+		p1[i] = base[i] + r[i] * rx - f[i] * ry;
+		p2[i] = base[i] + r[i] * rx + f[i] * ry;
+		p3[i] = base[i] - r[i] * rx + f[i] * ry;
+	}
+
+	GL_Cull( GL_NONE );
+	GL_Bind( XASH_TEXTURE0, hloe_shadow_tex );
+	pglEnable( GL_TEXTURE_2D );
+	pglDisable( GL_ALPHA_TEST );
+	pglEnable( GL_BLEND );
+	pglBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
+	pglDepthMask( GL_FALSE );
+	pglDepthFunc( GL_LEQUAL );
+	pglTexEnvi( GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE );
+	pglColor4f( 0.0f, 0.0f, 0.0f, alpha );
+
+	pglBegin( GL_QUADS );
+		pglTexCoord2f( 0.0f, 0.0f ); pglVertex3fv( p0 );
+		pglTexCoord2f( 1.0f, 0.0f ); pglVertex3fv( p1 );
+		pglTexCoord2f( 1.0f, 1.0f ); pglVertex3fv( p2 );
+		pglTexCoord2f( 0.0f, 1.0f ); pglVertex3fv( p3 );
+	pglEnd();
+
+	pglDepthMask( GL_TRUE );
+	pglDisable( GL_BLEND );
+	pglColor4f( 1.0f, 1.0f, 1.0f, 1.0f );
+	GL_Cull( GL_FRONT );
+	pglShadeModel( GL_SMOOTH );
 }
 
 /*

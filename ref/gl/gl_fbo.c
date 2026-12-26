@@ -255,8 +255,9 @@ void GL_CheckRenderTargets( void )
 
 	if( bloom_wanted )
 	{
-		int bloom_width = Q_max( 1, scene_width / 4 );
-		int bloom_height = Q_max( 1, scene_height / 4 );
+		// 1/8 resolution cuts bloom fillrate by 4x on mobile GPUs while keeping soft glow
+		int bloom_width = Q_max( 1, scene_width / 8 );
+		int bloom_height = Q_max( 1, scene_height / 8 );
 
 		if( !GL_CreateRenderTarget( &tr.targets.bloom0, "*fbo_bloom0", bloom_width, bloom_height, 0, RT_COLOR_TEXTURE )
 			|| !GL_CreateRenderTarget( &tr.targets.bloom1, "*fbo_bloom1", bloom_width, bloom_height, 0, RT_COLOR_TEXTURE ))
@@ -430,7 +431,9 @@ void GL_BindScreenTarget( void )
 			GL2_SetFlashlightMode( 0, 0.0f );
 			GL2_SetBloomPass( 0, 0.0f, 0.0f, 0.0f );
 			GL2_SetPostFX( tr.hloe_blur_x, tr.hloe_blur_y, r_hloe_contrast.value, r_hloe_saturation.value );
-			GL2_SetHloeExtra( 0.0f, 0.0f, tonemap, 1.0f + radial );
+			// uHloeExtra.x carries sky sun-glare factor when looking up above water
+			float sun_glare = ( !tr.hloe_water_active && !r_potato.value && r_hloe_fx.value && r_hloe_sky_bloom.value > 0.01f ) ? bound( 0.0f, ( RI.vforward[2] + 0.05f ) * 1.15f, 1.0f ) * Q_min( r_hloe_sky_bloom.value, 1.25f ) : 0.0f;
+			GL2_SetHloeExtra( sun_glare, 0.0f, tonemap, 1.0f + radial );
 			GL2_SetWaterFX( water_int, tr.hloe_water_depth, (float)gp_cl->time, tr.hloe_water_lookup );
 			pglBindFramebuffer( GL_FRAMEBUFFER, screen->fbo );
 			GL_DrawTargetQuad( &tr.targets.scene, 0, 0, screen->width, screen->height, filter, false );

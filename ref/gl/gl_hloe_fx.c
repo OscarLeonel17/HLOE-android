@@ -63,6 +63,10 @@ void GL_HLOE_InitCvars( void )
 
 qboolean GL_HLOE_PostProcessActive( void )
 {
+	// Allow contrast and saturation adjustments even in Potato mode
+	if( fabs( r_hloe_contrast.value - 1.0f ) > 0.001f || fabs( r_hloe_saturation.value - 1.0f ) > 0.001f )
+		return true;
+
 	if( r_potato.value || !r_hloe_fx.value )
 		return false;
 
@@ -361,6 +365,7 @@ static qboolean GL_HLOE_IsLocalFlashlightDlight( const dlight_t *dl, int local_k
 void GL_HLOE_BeginScene( void )
 {
 	qboolean use_flashlight = false;
+	qboolean use_hl1_flashlight = false;
 
 	hloe_suppressed_count = 0;
 
@@ -377,33 +382,52 @@ void GL_HLOE_BeginScene( void )
 		tr.hloe_sky_tag = false;
 	}
 
-	// Decoupled from r_potato / r_hloe_fx so user can enable HL2 flashlight even in Potato Mode
-	if( !FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ) && r_hloe_flashlight.value && CL_IsViewEntityLocalPlayer( ))
+	// Decoupled from r_potato / r_hloe_fx so flashlight works in Potato Mode too
+	if( !FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ) && CL_IsViewEntityLocalPlayer( ))
 	{
 		int local_key = gp_cl->playernum + 1;
 		cl_entity_t *local_player = CL_GetEntityByIndex( local_key );
 
-		for( int i = 0; i < MAX_DLIGHTS; i++ )
+		if( r_hloe_flashlight.value )
 		{
-			dlight_t *dl = &gp_dlights[i];
-			if( GL_HLOE_IsLocalFlashlightDlight( dl, local_key ))
+			for( int i = 0; i < MAX_DLIGHTS; i++ )
 			{
-				if( hloe_suppressed_count < MAX_SUPPRESSED_DLIGHTS )
+				dlight_t *dl = &gp_dlights[i];
+				if( GL_HLOE_IsLocalFlashlightDlight( dl, local_key ))
 				{
-					hloe_suppressed_dls[hloe_suppressed_count] = dl;
-					hloe_saved_dl_radii[hloe_suppressed_count] = dl->radius;
-					hloe_suppressed_count++;
+					if( hloe_suppressed_count < MAX_SUPPRESSED_DLIGHTS )
+					{
+						hloe_suppressed_dls[hloe_suppressed_count] = dl;
+						hloe_saved_dl_radii[hloe_suppressed_count] = dl->radius;
+						hloe_suppressed_count++;
+					}
+					dl->radius = 0.0f;
+					use_flashlight = true;
 				}
-				dl->radius = 0.0f;
-				use_flashlight = true;
 			}
-		}
 
-		if( !use_flashlight && local_player && FBitSet( local_player->curstate.effects, EF_DIMLIGHT ) && !FBitSet( local_player->curstate.effects, EF_BRIGHTLIGHT ))
-			use_flashlight = true;
+			if( !use_flashlight && local_player && FBitSet( local_player->curstate.effects, EF_DIMLIGHT ) && !FBitSet( local_player->curstate.effects, EF_BRIGHTLIGHT ))
+				use_flashlight = true;
+		}
+		else
+		{
+			// Classic HL1 flashlight fallback: keep dlight active even if r_dynamic is 0 / Potato mode
+			for( int i = 0; i < MAX_DLIGHTS; i++ )
+			{
+				dlight_t *dl = &gp_dlights[i];
+				if( GL_HLOE_IsLocalFlashlightDlight( dl, local_key ))
+				{
+					use_hl1_flashlight = true;
+					break;
+				}
+			}
+			if( !use_hl1_flashlight && local_player && FBitSet( local_player->curstate.effects, EF_DIMLIGHT ) && !FBitSet( local_player->curstate.effects, EF_BRIGHTLIGHT ))
+				use_hl1_flashlight = true;
+		}
 	}
 
 	tr.hloe_flashlight_active = use_flashlight;
+	tr.hloe_hl1_flashlight = use_hl1_flashlight;
 	if( FBitSet( RI.rvp.flags, RF_DRAW_WORLD ) && !FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ))
 		tr.hloe_late_flashlight = use_flashlight;
 	GL2_SetFlashlightMode( 0, 0.0f );
@@ -419,5 +443,6 @@ void GL_HLOE_EndScene( void )
 	hloe_suppressed_count = 0;
 
 	tr.hloe_flashlight_active = false;
+	tr.hloe_hl1_flashlight = false;
 	GL2_SetFlashlightMode( 0, 0.0f );
 }

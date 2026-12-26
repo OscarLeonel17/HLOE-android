@@ -278,6 +278,7 @@ typedef struct
 	gl_rendertargets_t targets;
 
 	qboolean hloe_flashlight_active;
+	qboolean hloe_hl1_flashlight;
 	qboolean hloe_late_flashlight;
 	qboolean hloe_late_viewmodel;
 	qboolean hloe_sky_tag;

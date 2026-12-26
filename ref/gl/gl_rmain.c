@@ -797,7 +797,7 @@ static void R_CheckFog( void )
 			float wscale = bound( 0.0f, r_hloe_water.value, 1.5f );
 			float lookup = tr.hloe_water_lookup;
 			float dark = bound( 0.55f, 1.0f - depth * 0.35f * Q_min( wscale, 1.0f ) + lookup * 0.18f, 1.05f );
-			float fl_clear = tr.hloe_flashlight_active ? 0.68f : 1.0f;
+			float fl_clear = tr.hloe_flashlight_active ? 0.52f : 1.0f;
 			float d_scale = bound( 0.65f, 1.0f + depth * 0.22f * wscale - lookup * 0.18f, 1.35f ) * fl_clear;
 
 			RI.fogColor[0] = hloe_base_fog_color[0] * dark * 0.88f;
@@ -880,13 +880,13 @@ static void R_DrawEntitiesOnList( void )
 			break;
 		case mod_alias:
 			if( tr.hloe_flashlight_active )
-				GL2_SetFlashlightMode( 1, 1.0f );
+				GL2_SetFlashlightMode( 1, tr.hloe_water_active ? 1.85f : 1.0f );
 			R_DrawAliasModel( RI.currententity );
 			GL2_SetFlashlightMode( 0, 0.0f );
 			break;
 		case mod_studio:
 			if( tr.hloe_flashlight_active )
-				GL2_SetFlashlightMode( 1, 1.0f );
+				GL2_SetFlashlightMode( 1, tr.hloe_water_active ? 1.85f : 1.0f );
 			R_DrawStudioModel( RI.currententity );
 			GL2_SetFlashlightMode( 0, 0.0f );
 			break;
@@ -969,13 +969,13 @@ static void R_DrawEntitiesOnList( void )
 			break;
 		case mod_alias:
 			if( tr.hloe_flashlight_active && RI.currententity->curstate.rendermode != kRenderTransAdd && RI.currententity->curstate.rendermode != kRenderGlow )
-				GL2_SetFlashlightMode( 1, 1.0f );
+				GL2_SetFlashlightMode( 1, tr.hloe_water_active ? 1.85f : 1.0f );
 			R_DrawAliasModel( RI.currententity );
 			GL2_SetFlashlightMode( 0, 0.0f );
 			break;
 		case mod_studio:
 			if( tr.hloe_flashlight_active && RI.currententity->curstate.rendermode != kRenderTransAdd && RI.currententity->curstate.rendermode != kRenderGlow )
-				GL2_SetFlashlightMode( 1, 1.0f );
+				GL2_SetFlashlightMode( 1, tr.hloe_water_active ? 1.85f : 1.0f );
 			R_DrawStudioModel( RI.currententity );
 			GL2_SetFlashlightMode( 0, 0.0f );
 			break;

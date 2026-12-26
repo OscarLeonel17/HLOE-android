@@ -1187,7 +1187,7 @@ static void R_BlendLightmaps( void )
 	if( tr.hloe_flashlight_active )
 	{
 		float intensity = ( RI.currententity->curstate.rendermode != kRenderTransTexture && gl_overbright.value ) ? 0.65f : 1.30f;
-		GL2_SetFlashlightMode( 2, intensity );
+		GL2_SetFlashlightMode( 2, intensity * ( tr.hloe_water_active ? 1.85f : 1.0f ));
 	}
 
 	// render static lightmaps first
@@ -1204,8 +1204,8 @@ static void R_BlendLightmaps( void )
 		}
 	}
 
-	// render dynamic lightmaps
-	if( r_dynamic->value )
+	// render dynamic lightmaps (also allow HL1 flashlight fallback in Potato mode)
+	if( r_dynamic->value || tr.hloe_hl1_flashlight )
 	{
 		LM_InitBlock();
 
@@ -1460,7 +1460,7 @@ static void R_RenderDecalsForSurface( msurface_t *fa, int cull_type )
 
 static qboolean R_CheckLightMap( msurface_t *fa )
 {
-	if( unlikely( !r_dynamic->value ))
+	if( unlikely( !r_dynamic->value && !( tr.hloe_hl1_flashlight && fa->dlightframe == tr.framecount )))
 		return false;
 
 	if( fa->dlightframe == tr.framecount )
@@ -3317,7 +3317,7 @@ void R_DrawVBO( qboolean drawlightmap, qboolean drawtextures )
 	GL_SetupFogColorForSurfacesEx( 1, 0.5f, false );
 
 	if( tr.hloe_flashlight_active && drawlightmap && drawtextures )
-		GL2_SetFlashlightMode( 1, 1.0f );
+		GL2_SetFlashlightMode( 1, tr.hloe_water_active ? 1.85f : 1.0f );
 
 	R_SetupVBOArrayStatic( vbo, drawlightmap, drawtextures );
 	mtst.skiptexture = !drawtextures;
