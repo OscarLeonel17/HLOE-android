@@ -623,6 +623,62 @@ static touch_button_t *Touch_CodFindSprintButton( void )
 	return Touch_FindButtonNoPattern( &touch.list_user, "Correr", true );
 }
 
+static touch_button_t *Touch_CodFindJoyButton( void )
+{
+	touch_button_t *joy = Touch_FindButtonNoPattern( &touch.list_user, "joystick", true );
+	if( joy && joy->type == touch_joy )
+		return joy;
+
+	for( touch_button_t *b = touch.list_user.first; b; b = b->next )
+	{
+		if( b->type == touch_joy && !FBitSet( b->flags, TOUCH_FL_HIDE ))
+			return b;
+	}
+	return NULL;
+}
+
+static void Touch_CodDrawDashRail( const touch_button_t *joy_btn, const touch_button_t *sprint_btn )
+{
+	if( !joy_btn || !sprint_btn )
+		return;
+	if( FBitSet( joy_btn->flags, TOUCH_FL_HIDE ) || FBitSet( sprint_btn->flags, TOUCH_FL_HIDE ))
+		return;
+	if( cls.key_dest != key_game || touch.state != state_none )
+		return;
+
+	float cx = TO_SCRN_X(( joy_btn->x1 + joy_btn->x2 ) * 0.5f );
+	float y_top = TO_SCRN_Y( sprint_btn->y2 );
+	float y_bot = TO_SCRN_Y( joy_btn->y1 );
+	if( y_bot <= y_top + 6.0f )
+		return;
+
+	float line_w = touch.cod_sprinting ? 4.0f : 2.5f;
+	float dash_h = 8.0f;
+	float gap_h = 6.0f;
+	byte r = 255, g = 255, b = 255, a = 82;
+
+	if( touch.cod_sprinting )
+	{
+		r = 255; g = 155; b = 40; a = 255;
+	}
+	else if( touch.move_finger != -1 )
+	{
+		r = 255; g = 212; b = 96; a = 190;
+	}
+
+	// Pequeñas líneas/flechas arriba apuntando directo a Correr
+	ref.dllFuncs.FillRGBA( kRenderTransTexture, cx - 8.0f, y_top + 6.0f, 7.0f, 2.5f, r, g, b, a );
+	ref.dllFuncs.FillRGBA( kRenderTransTexture, cx + 1.0f, y_top + 6.0f, 7.0f, 2.5f, r, g, b, a );
+	ref.dllFuncs.FillRGBA( kRenderTransTexture, cx - 5.0f, y_top + 2.5f, 10.0f, 2.5f, r, g, b, a );
+
+	for( float y = y_top + 13.0f; y < y_bot - 4.0f; y += dash_h + gap_h )
+	{
+		float seg = Q_min( dash_h, y_bot - 4.0f - y );
+		if( seg > 1.0f )
+			ref.dllFuncs.FillRGBA( kRenderTransTexture, cx - line_w * 0.5f, y, line_w, seg, r, g, b, a );
+	}
+}
+
 static void Touch_CodStopSprint( void )
 {
 	if( !touch.cod_sprinting )
@@ -1156,6 +1212,10 @@ static void Touch_AddButton_f( void )
 	if( Cmd_Argc( ) >= 13 )
 		SetBits( button->flags, Q_atoi( Cmd_Argv( 12 )));
 
+	// Garantiza que el boton fijo "joystick" (_joy) siempre conserve Analog stick al recargar cfg
+	if( button->type == touch_joy && !Q_stricmp( button->name, "joystick" ))
+		SetBits( button->flags, TOUCH_FL_STICK );
+
 	// configs saved before it was unhideable
 	if( Touch_IsMenuButton( button ))
 		ClearBits( button->flags, TOUCH_FL_HIDE );
@@ -1591,7 +1651,10 @@ static void Touch_StickVector( touch_button_t *button, float x, float y, float *
 
 static void Touch_DrawStickThumb( const touch_button_t *button, byte *color )
 {
-	if( touch.cod_joy_fade > 0.0f && touch_move_indicator.value > 0.0f && touch.state == state_none )
+	if( touch.cod_joy_fade > 0.0f && touch_move_indicator.value > 0.0f && touch.state == state_none && button == touch.move_button )
+		return;
+
+	if( touch.cod_joy_fade > 0.0f && touch_move_indicator.value > 0.0f && touch.state == state_none && !touch.move_button )
 		return;
 
 	float width = button->x2 - button->x1, height = button->y2 - button->y1;
@@ -1602,16 +1665,23 @@ static void Touch_DrawStickThumb( const touch_button_t *button, byte *color )
 		sx = button->stick_x;
 		sy = button->stick_y;
 	}
-	// The thumb is 36% of the ring diameter; keep its edge inside the ring.
-	float cx = ( button->x1 + button->x2 ) * 0.5f + sx * width * 0.27f;
-	float cy = ( button->y1 + button->y2 ) * 0.5f + sy * height * 0.27f;
-	if( touch.sticktexture == -1 || FBitSet( touch_stick_texture.flags, FCVAR_CHANGED ))
+	// 44% del diametro de la base (igual al simulador CoD): carita siempre visible y centrada en reposo
+	float cx = ( button->x1 + button->x2 ) * 0.5f + sx * width * 0.28f;
+	float cy = ( button->y1 + button->y2 ) * 0.5f + sy * height * 0.28f;
+	if( touch.cod_joy_stick_tex == -1 )
+		touch.cod_joy_stick_tex = Touch_CodLoadTex( "touch/joy_stick.tga", "touch/joy_stick" );
+	int thumb_tex = touch.cod_joy_stick_tex;
+	if( thumb_tex <= 0 )
 	{
-		ClearBits( touch_stick_texture.flags, FCVAR_CHANGED );
-		touch.sticktexture = ref.dllFuncs.GL_LoadTexture( touch_stick_texture.string, NULL, 0, TF_IMAGE );
+		if( touch.sticktexture == -1 || FBitSet( touch_stick_texture.flags, FCVAR_CHANGED ))
+		{
+			ClearBits( touch_stick_texture.flags, FCVAR_CHANGED );
+			touch.sticktexture = ref.dllFuncs.GL_LoadTexture( touch_stick_texture.string, NULL, 0, TF_IMAGE );
+		}
+		thumb_tex = touch.sticktexture;
 	}
-	Touch_DrawTexture( cx - width * 0.18f, cy - height * 0.18f,
-		cx + width * 0.18f, cy + height * 0.18f, touch.sticktexture, color );
+	Touch_DrawTexture( cx - width * 0.22f, cy - height * 0.22f,
+		cx + width * 0.22f, cy + height * 0.22f, thumb_tex, color );
 }
 
 static void Touch_DrawButtons( touchbuttonlist_t *list )
@@ -1693,7 +1763,16 @@ int draw_tex = b->gl_texturenum;
 						draw_tex = touch.cod_sprint_tex;
 					}
 				}
-				Touch_DrawTexture( b->x1, b->y1, b->x2, b->y2, draw_tex, color );
+				if( !Q_stricmp( b->name, "Correr" ) && ( touch.cod_sprinting || ( b->finger != -1 )))
+				{
+					float px = ( b->x2 - b->x1 ) * 0.05f;
+					float py = ( b->y2 - b->y1 ) * 0.05f;
+					Touch_DrawTexture( b->x1 - px, b->y1 - py, b->x2 + px, b->y2 + py, draw_tex, color );
+				}
+				else
+				{
+					Touch_DrawTexture( b->x1, b->y1, b->x2, b->y2, draw_tex, color );
+				}
 				if( FBitSet( b->flags, TOUCH_FL_STICK ) && b->type == touch_joy)
 					Touch_DrawStickThumb( b, color );
 			}
@@ -1822,6 +1901,9 @@ void Touch_Draw( void )
 			Touch_CodStopSprint();
 	}
 
+	// Dibuja siempre las lineas punteadas guia entre joystick y Correr (como el simulador CoD)
+	Touch_CodDrawDashRail( Touch_CodFindJoyButton(), Touch_CodFindSprintButton());
+
 	if( touch.move_finger != -1 && touch.move_button && touch_move_indicator.value > 0.0f )
 	{
 		float width, height, target_ox, target_oy, len, lerp;
@@ -1832,11 +1914,15 @@ void Touch_Draw( void )
 		{
 			width = touch_sidezone.value;
 			height = touch_forwardzone.value;
+			touch.cod_joy_cx = touch.move_start_x;
+			touch.cod_joy_cy = touch.move_start_y;
 		}
 		else
 		{
 			width = ( touch.move_button->x2 - touch.move_button->x1 ) * 0.5f;
 			height = ( touch.move_button->y2 - touch.move_button->y1 ) * 0.5f;
+			touch.cod_joy_cx = ( touch.move_button->x1 + touch.move_button->x2 ) * 0.5f;
+			touch.cod_joy_cy = ( touch.move_button->y1 + touch.move_button->y2 ) * 0.5f;
 		}
 
 		len = sqrtf( sx * sx + sy * sy );
@@ -1844,17 +1930,6 @@ void Touch_Draw( void )
 		{
 			sx /= len;
 			sy /= len;
-		}
-
-		if( touch.move_button->type == touch_move )
-		{
-			touch.cod_joy_cx = touch.move_start_x;
-			touch.cod_joy_cy = touch.move_start_y;
-		}
-		else
-		{
-			touch.cod_joy_cx = ( touch.move_button->x1 + touch.move_button->x2 ) * 0.5f;
-			touch.cod_joy_cy = ( touch.move_button->y1 + touch.move_button->y2 ) * 0.5f;
 		}
 
 		if( touch.cod_sprinting )
@@ -1873,8 +1948,9 @@ void Touch_Draw( void )
 		}
 		else if( touch.move_button->type == touch_joy )
 		{
-			target_ox = sx * width * 0.54f;
-			target_oy = -sy * height * 0.54f;
+			// Igual al radio interno de Touch_DrawStickThumb (28% del diametro = 56% del radio)
+			target_ox = sx * width * 0.56f;
+			target_oy = -sy * height * 0.56f;
 		}
 		else
 		{
@@ -1882,7 +1958,6 @@ void Touch_Draw( void )
 			target_oy = -sy * height;
 		}
 
-		/* COD joystick visual size: enlarge the base while preserving the indicator cvar as the enable/scale control. */
 		touch.cod_joy_size = touch_move_indicator.value * 2.0f;
 		lerp = bound( 0.0f, host.frametime * 28.0f, 1.0f );
 		touch.cod_joy_ox += ( target_ox - touch.cod_joy_ox ) * lerp;
@@ -1891,10 +1966,10 @@ void Touch_Draw( void )
 	}
 	else if( touch.cod_joy_fade > 0.0f )
 	{
-		float lerp = bound( 0.0f, host.frametime * 14.0f, 1.0f );
+		float lerp = bound( 0.0f, host.frametime * 18.0f, 1.0f );
 		touch.cod_joy_ox += ( 0.0f - touch.cod_joy_ox ) * lerp;
 		touch.cod_joy_oy += ( 0.0f - touch.cod_joy_oy ) * lerp;
-		touch.cod_joy_fade -= host.frametime * 4.5f;
+		touch.cod_joy_fade -= host.frametime * 5.0f;
 		if( touch.cod_joy_fade < 0.0f )
 			touch.cod_joy_fade = 0.0f;
 	}
@@ -1902,9 +1977,9 @@ void Touch_Draw( void )
 	if( touch.cod_joy_fade > 0.0f && touch_move_indicator.value > 0.0f && touch.state == state_none )
 	{
 		float size = touch.cod_joy_size;
-		float stick_scale;
+		float stick_half_w, stick_half_h;
 		int stick_tex;
-		byte stick_alpha = (byte)( 255.0f * touch.cod_joy_fade );
+		byte stick_alpha = 255;
 
 		if( FBitSet( touch_joy_texture.flags, FCVAR_CHANGED ))
 		{
@@ -1914,7 +1989,24 @@ void Touch_Draw( void )
 		if( touch.cod_joy_stick_tex == -1 )
 			touch.cod_joy_stick_tex = Touch_CodLoadTex( "touch/joy_stick.tga", "touch/joy_stick" );
 		stick_tex = ( touch.cod_joy_stick_tex > 0 ) ? touch.cod_joy_stick_tex : touch.joytexture;
-		stick_scale = ( touch.cod_joy_stick_tex > 0 ) ? 0.58f : 1.0f;
+
+		// Si es el boton fijo "joystick", mantener la misma escala exacta (22% medio = 44% diametro)
+		const touch_button_t *fixed_joy = ( touch.move_button && touch.move_button->type == touch_joy )
+			? touch.move_button : Touch_CodFindJoyButton();
+
+		if( fixed_joy && ( !touch.move_button || touch.move_button->type == touch_joy ))
+		{
+			stick_half_w = ( fixed_joy->x2 - fixed_joy->x1 ) * 0.22f;
+			stick_half_h = ( fixed_joy->y2 - fixed_joy->y1 ) * 0.22f;
+			stick_alpha = 255;
+		}
+		else
+		{
+			float stick_scale = ( touch.cod_joy_stick_tex > 0 ) ? 0.58f : 1.0f;
+			stick_half_w = GRID_X * size * stick_scale;
+			stick_half_h = GRID_Y * size * stick_scale;
+			stick_alpha = (byte)( 255.0f * touch.cod_joy_fade );
+		}
 
 		ref.dllFuncs.GL_SetRenderMode( kRenderTransTexture );
 		if( touch.move_button && touch.move_button->type == touch_move )
@@ -1934,10 +2026,10 @@ void Touch_Draw( void )
 		}
 		ref.dllFuncs.Color4ub( 255, 255, 255, stick_alpha );
 		ref.dllFuncs.R_DrawStretchPic(
-			TO_SCRN_X( touch.cod_joy_cx + touch.cod_joy_ox - GRID_X * size * stick_scale ),
-			TO_SCRN_Y( touch.cod_joy_cy + touch.cod_joy_oy - GRID_Y * size * stick_scale ),
-			SCRN_WIDTH( GRID_X * 2 * size * stick_scale ),
-			SCRN_HEIGHT( GRID_Y * 2 * size * stick_scale ),
+			TO_SCRN_X( touch.cod_joy_cx + touch.cod_joy_ox - stick_half_w ),
+			TO_SCRN_Y( touch.cod_joy_cy + touch.cod_joy_oy - stick_half_h ),
+			SCRN_WIDTH( stick_half_w * 2.0f ),
+			SCRN_HEIGHT( stick_half_h * 2.0f ),
 			0, 0, 1, 1, stick_tex );
 	}
 }
@@ -2386,7 +2478,6 @@ static qboolean Touch_ButtonEdit( touchEventType type, int fingerID, float x, fl
 			return true;
 	}
 
-	// Prioritize smaller editable buttons so _joy / Correr inside big _move / _look zones can always be moved
 	if( type == event_down )
 	{
 		touch_button_t *best = NULL;
@@ -2396,8 +2487,6 @@ static qboolean Touch_ButtonEdit( touchEventType type, int fingerID, float x, fl
 		{
 			if( x <= button->x1 || x >= button->x2 || y <= button->y1 || y >= button->y2 )
 				continue;
-
-			// do not edit NOEDIT buttons
 			if( FBitSet( button->flags, TOUCH_FL_NOEDIT ))
 				continue;
 
@@ -2418,7 +2507,6 @@ static qboolean Touch_ButtonEdit( touchEventType type, int fingerID, float x, fl
 			touch.edit = best;
 			touch.selection = NULL;
 
-			// bring edited button (including _joy) to front, keep huge move/look zones behind
 			if( best->next && best->type != touch_move && best->type != touch_look )
 			{
 				if( best->prev )
