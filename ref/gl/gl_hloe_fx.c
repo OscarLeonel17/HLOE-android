@@ -32,7 +32,6 @@ CVAR_DEFINE_AUTO( cl_hloe_screen_blur, "0.0", 0, "persistent screen blur for SDK
 CVAR_DEFINE_AUTO( r_hloe_dlight_boost, "1.35", FCVAR_GLCONFIG, "dynamic light brightness boost when r_hloe_fx is 1 (1.0 = normal)" );
 CVAR_DEFINE_AUTO( r_hloe_reflections, "1", FCVAR_GLCONFIG, "HL: Source style screen-space reflections on smooth floors, metal & glass (never dirt/grass/rock)" );
 CVAR_DEFINE_AUTO( r_hloe_water_reflect, "1", FCVAR_GLCONFIG, "HL: Source style transparent water with animated ripples, refraction & reflection" );
-CVAR_DEFINE_AUTO( r_hloe_weapon_refl, "1", FCVAR_GLCONFIG, "lightweight metallic Fresnel reflection on first-person weapons" );
 CVAR_DEFINE_AUTO( r_potato, "0", FCVAR_GLCONFIG, "potato mode: disable FX and drop filtering/dynamic lights for maximum FPS" );
 
 #define MAX_SUPPRESSED_DLIGHTS 4
@@ -63,7 +62,6 @@ void GL_HLOE_InitCvars( void )
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_dlight_boost );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_reflections );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_water_reflect );
-	gEngfuncs.Cvar_RegisterVariable( &r_hloe_weapon_refl );
 	gEngfuncs.Cvar_RegisterVariable( &r_potato );
 }
 
@@ -86,12 +84,6 @@ qboolean GL_HLOE_PostProcessActive( void )
 		return true;
 
 	if( r_hloe_water_enable.value && r_hloe_water.value > 0.01f && ( tr.hloe_water_active || ENGINE_GET_PARM( PARM_WATER_LEVEL ) >= 3 ))
-		return true;
-
-	if( fabs( r_hloe_contrast.value - 1.0f ) > 0.001f )
-		return true;
-
-	if( fabs( r_hloe_saturation.value - 1.0f ) > 0.001f )
 		return true;
 
 	return false;
@@ -117,13 +109,6 @@ qboolean GL_HLOE_WaterReflectActive( void )
 	if( r_potato.value || !r_hloe_fx.value )
 		return false;
 	return r_hloe_water_reflect.value > 0.01f;
-}
-
-qboolean GL_HLOE_WeaponReflActive( void )
-{
-	if( r_potato.value || !r_hloe_fx.value )
-		return false;
-	return r_hloe_weapon_refl.value > 0.01f;
 }
 
 void GL_HLOE_BindReflTex( void )
@@ -223,6 +208,8 @@ void GL_HLOE_CheckCvars( void )
 			gEngfuncs.Cvar_SetValue( "gl_lightmap_nearest", 1.0f );
 			gEngfuncs.Cvar_SetValue( "gl_msaa", 0.0f );
 			gEngfuncs.Cvar_SetValue( "r_decals", 32.0f );
+			gEngfuncs.Cvar_SetValue( "r_hloe_contrast", 1.0f );
+			gEngfuncs.Cvar_SetValue( "r_hloe_saturation", 1.0f );
 		}
 		else
 		{
@@ -232,6 +219,8 @@ void GL_HLOE_CheckCvars( void )
 			gEngfuncs.Cvar_SetValue( "gl_texture_nearest", 0.0f );
 			gEngfuncs.Cvar_SetValue( "gl_lightmap_nearest", 0.0f );
 			gEngfuncs.Cvar_SetValue( "r_decals", 4096.0f );
+			gEngfuncs.Cvar_SetValue( "r_hloe_contrast", 1.08f );
+			gEngfuncs.Cvar_SetValue( "r_hloe_saturation", 1.12f );
 		}
 	}
 }

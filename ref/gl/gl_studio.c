@@ -3577,13 +3577,7 @@ void R_DrawViewModel( void )
 		break;
 	case mod_studio:
 		R_StudioSetupTimings();
-		if( GL_HLOE_WeaponReflActive() )
-		{
-			GL2_SetHloeUp( RI.vright[2], RI.vup[2], -RI.vforward[2], 0.0f );
-			GL2_SetHloeMat( 2.0f, bound( 0.0f, r_hloe_weapon_refl.value, 2.0f ), (float)gp_cl->time, 1.0f );
-		}
 		R_StudioDrawModelInternal( RI.currententity, STUDIO_RENDER );
-		GL2_SetHloeMat( 0.0f, 0.0f, 0.0f, 0.0f );
 		break;
 	}
 

@@ -1562,19 +1562,16 @@ static void R_RenderBrushPoly( msurface_t *fa, int cull_type )
 	else GL_Bind( XASH_TEXTURE0, t->gl_texturenum );
 
 	int hloe_rtype = ( GL_HLOE_ReflActive() && t ) ? GL_HLOE_ClassifyTexture( t->name ) : 0;
-	if( hloe_rtype == 3 && tr.targets.refl.texnum )
+	qboolean hloe_glass = ( hloe_rtype == 3 && tr.targets.refl.texnum );
+	if( hloe_glass )
 	{
 		GL_HLOE_BindReflTex();
 		GL2_SetHloeMat( 5.0f, 1.0f, (float)gp_cl->time, 3.0f );
 	}
-	else if( hloe_rtype > 0 )
-	{
-		GL2_SetHloeMat( 1.0f, 1.0f, (float)gp_cl->time, (float)hloe_rtype );
-	}
 	R_RenderFullbrightForSurface( fa, t );
 	R_RenderDetailsForSurface( fa, t );
 	DrawGLPoly( fa->polys, 0.0f, 0.0f );
-	if( hloe_rtype > 0 )
+	if( hloe_glass )
 		GL2_SetHloeMat( 0.0f, 0.0f, 0.0f, 0.0f );
 	R_RenderDecalsForSurface( fa, cull_type );
 	R_RenderLightmapForSurface( fa );
@@ -3235,13 +3232,8 @@ static void R_DrawLightmappedVBO( vboarray_t *vbo, vbotexture_t *vbotex, texture
 	{
 		int hloe_rtype = ( !skiplighting && texture && GL_HLOE_ReflActive() ) ? GL_HLOE_ClassifyTexture( texture->name ) : 0;
 		if( hloe_rtype > 0 )
-		{
-			GL2_SetHloeMat( 1.0f, 1.0f, (float)gp_cl->time, (float)hloe_rtype );
 			R_HLOE_RecordReflBatch( vbo, vbotex, texture, hloe_rtype );
-		}
 		GL_DrawRangeElements( GL_TRIANGLES, vbotex->firstindex, vbotex->firstindex + vbotex->len - 1, vbotex->curindex, GL_VBOINDEX_TYPE, vbotex->indexarray );
-		if( hloe_rtype > 0 )
-			GL2_SetHloeMat( 0.0f, 0.0f, 0.0f, 0.0f );
 
 		// draw debug lines
 		if( gl_wireframe.value && !skiplighting )

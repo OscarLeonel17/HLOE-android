@@ -867,7 +867,7 @@ extern convar_t r_hloe_aim_blur;
 extern convar_t r_hloe_dlight_boost;
 extern convar_t r_hloe_reflections;
 extern convar_t r_hloe_water_reflect;
-extern convar_t r_hloe_weapon_refl;
+qboolean GL_HLOE_WeaponReflActive( void );
 extern convar_t r_potato;
 void GL_HLOE_InitCvars( void );
 qboolean GL_HLOE_PostProcessActive( void );
