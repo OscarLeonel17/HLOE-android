@@ -933,6 +933,20 @@ static qboolean SX_HloeRayHitsSky( const vec3_t end, const vec3_t dir )
 	return ( leaf && leaf->contents == CONTENTS_SKY );
 }
 
+static qboolean SX_HloeIsMetalTex( const char *name )
+{
+	static const char *const metal_keys[] = {
+		"duct", "vent", "grate", "metal", "steel", "iron", "pipe",
+		"alum", "shaft", "chrome", "sil", "mach", "panel", "met", NULL
+	};
+	if( !name || !name[0] )
+		return false;
+	for( int i = 0; metal_keys[i]; i++ )
+		if( Q_stristr( name, metal_keys[i] ))
+			return true;
+	return false;
+}
+
 void S_HLOE_UpdateSoundPhysics( void )
 {
 	if( s_hloe_sound_physics.value <= 0.01f || !cl.worldmodel || cls.state != ca_active || cl.local.waterlevel > 2 )
@@ -946,58 +960,110 @@ void S_HLOE_UpdateSoundPhysics( void )
 		return;
 	hloe_sp_next_check = host.realtime + 0.12f;
 
-	// 7 fast rays around the listener's ears (4 horizontal + up + 2 upper diagonals)
-	static const vec3_t dirs[7] =
+	// 13 rays: 8 horizontal (every 45 deg to catch angled doorways), up, down, and 3 upper diagonals
+	static const vec3_t dirs[13] =
 	{
-		{  1.0f,  0.0f,  0.0f },
-		{ -1.0f,  0.0f,  0.0f },
-		{  0.0f,  1.0f,  0.0f },
-		{  0.0f, -1.0f,  0.0f },
-		{  0.0f,  0.0f,  1.0f },
-		{  0.707f,  0.707f, 0.707f },
-		{ -0.707f, -0.707f, 0.707f },
+		{  1.0f,    0.0f,    0.0f   },
+		{ -1.0f,    0.0f,    0.0f   },
+		{  0.0f,    1.0f,    0.0f   },
+		{  0.0f,   -1.0f,    0.0f   },
+		{  0.707f,  0.707f,  0.0f   },
+		{ -0.707f,  0.707f,  0.0f   },
+		{  0.707f, -0.707f,  0.0f   },
+		{ -0.707f, -0.707f,  0.0f   },
+		{  0.0f,    0.0f,    1.0f   },
+		{  0.0f,    0.0f,   -1.0f   },
+		{  0.707f,  0.707f,  0.707f },
+		{ -0.707f,  0.707f,  0.707f },
+		{  0.0f,   -0.707f,  0.707f },
 	};
 
 	const float max_dist = 640.0f;
 	float horiz_sum = 0.0f;
 	float up_dist = max_dist;
 	int sky_hits = 0;
+	int open_exits = 0;
+	int metal_hits = 0;
+	int close_walls = 0;
 
-	for( int i = 0; i < 7; i++ )
+	for( int i = 0; i < 13; i++ )
 	{
 		vec3_t end;
 		VectorMA( snd.origin, max_dist, dirs[i], end );
 		pmtrace_t tr = CL_TraceLine( snd.origin, end, PM_STUDIO_IGNORE );
 		float d = tr.fraction * max_dist;
+		qboolean hit_sky = ( tr.fraction < 0.99f && SX_HloeRayHitsSky( tr.endpos, dirs[i] ));
 
-		if( i < 4 )
+		if( i < 8 )
+		{
 			horiz_sum += d;
-		else if( i == 4 )
+			if( hit_sky || tr.fraction >= 0.92f )
+				open_exits++;
+			if( d < 120.0f && !hit_sky )
+				close_walls++;
+		}
+		else if( i == 8 )
+		{
 			up_dist = d;
+		}
 
-		if( i >= 4 && ( tr.fraction >= 0.99f || SX_HloeRayHitsSky( tr.endpos, dirs[i] )))
+		if( i >= 8 && i != 9 && ( tr.fraction >= 0.99f || hit_sky ))
 			sky_hits++;
+
+		// Check metal surfaces on cardinal walls, ceiling, and floor (for ducts/vents/grates)
+		if(( i < 4 || i == 8 || i == 9 ) && tr.fraction < 0.99f && !hit_sky && tr.ent >= 0 )
+		{
+			const char *tex = PM_CL_TraceTexture( tr.ent, snd.origin, end );
+			if( SX_HloeIsMetalTex( tex ))
+				metal_hits++;
+		}
 	}
 
-	float avg_h = horiz_sum * 0.25f;
-	float avg_space = ( horiz_sum + up_dist ) * 0.2f;
+	float avg_h = horiz_sum * 0.125f;
+	float avg_space = ( avg_h * 4.0f + up_dist ) * 0.2f;
 
-	if( sky_hits >= 2 || ( up_dist > 520.0f && avg_h > 340.0f ))
+	if( sky_hits >= 2 || open_exits >= 2 || ( up_dist > 520.0f && avg_h > 340.0f ))
 	{
-		// Open air: clean sound without echo or muffling
+		// Open exterior or wide outdoor opening: clean sound with no echo or muffling
 		hloe_sp_room = 0;
 		hloe_sp_muffle = 0.0f;
 	}
-	else if( avg_space < 115.0f && up_dist < 110.0f )
+	else if( open_exits == 1 || sky_hits == 1 )
 	{
-		// Very tight space (vent / closet / narrow corner): dry, slightly muffled sound
-		hloe_sp_room = 0;
-		hloe_sp_muffle = bound( 0.0f, ( 115.0f - avg_space ) / 95.0f * 0.48f, 0.48f );
+		// Interior room with a doorway/window leading outside: sound escapes,
+		// so drop heavy tunnel/cave echo and leave only a subtle short chamber bounce
+		if( metal_hits >= 3 && avg_space < 145.0f )
+			hloe_sp_room = 2; // metal vent opening to outside still has a light metallic ring
+		else if( avg_h < 280.0f && up_dist < 240.0f )
+			hloe_sp_room = 8; // short subtle room bounce (no long tail)
+		else
+			hloe_sp_room = 0;
+		hloe_sp_muffle = 0.0f;
+	}
+	else if( avg_space < 130.0f && up_dist < 115.0f )
+	{
+		if( metal_hits >= 2 )
+		{
+			// Tight metal vent / duct / grate tunnel: crisp metallic ring echo
+			hloe_sp_room = 2;
+			hloe_sp_muffle = 0.0f;
+		}
+		else if( close_walls >= 6 )
+		{
+			// Truly sealed tight non-metal space (closet / narrow dead-end): dry muffled sound
+			hloe_sp_room = 0;
+			hloe_sp_muffle = bound( 0.0f, ( 130.0f - avg_space ) / 100.0f * 0.45f, 0.45f );
+		}
+		else
+		{
+			hloe_sp_room = 5;
+			hloe_sp_muffle = 0.0f;
+		}
 	}
 	else if( avg_space < 225.0f && up_dist < 195.0f )
 	{
-		// Small corridor / tunnel
-		hloe_sp_room = 5;
+		// Small enclosed corridor / tunnel
+		hloe_sp_room = ( metal_hits >= 3 ) ? 3 : 5;
 		hloe_sp_muffle = 0.0f;
 	}
 	else if( avg_space < 335.0f )
