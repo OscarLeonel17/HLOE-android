@@ -76,6 +76,10 @@ typedef struct
 	GLint ubloom;
 	GLint uhloe_extra;
 	GLint uwater_fx;
+	GLint uhloe_mat;
+	GLint uhloe_refl;
+	GLint uhloe_up;
+	GLint urefl_tex;
 	GLuint *vao_begin;
 } gl2wrap_prog_t;
 
@@ -107,6 +111,9 @@ static struct
 	GLfloat bloom[4];      // x = mode, y,z,w = params
 	GLfloat hloe_extra[4]; // x = sky_tag/sky_bloom, y = gain, z = tonemap, w = screen_flag + radial_blur
 	GLfloat water_fx[4];   // x = intensity, y = depth, z = time, w = look_up
+	GLfloat hloe_mat[4];   // x = mode (0=off,1=world,2=viewmodel,3=water,4=ssr,5=glass), y = strength, z = time, w = subtype
+	GLfloat hloe_refl[4];  // x = inv_w, y = inv_h, z = view_up_x, w = view_up_y
+	GLfloat hloe_up[4];    // x = view_up_x, y = view_up_y, z = view_up_z, w = extra
 	GLfloat alpharef;
 	gl2wrap_prog_t progs[MAX_PROGS];
 	gl2wrap_prog_t *cur_prog;
@@ -384,6 +391,10 @@ static gl2wrap_prog_t *GL2_GetProg( const GLuint flags )
 	prog->ubloom      = pglGetUniformLocationARB( glprog, "uBloom" );
 	prog->uhloe_extra = pglGetUniformLocationARB( glprog, "uHloeExtra" );
 	prog->uwater_fx   = pglGetUniformLocationARB( glprog, "uWaterFX" );
+	prog->uhloe_mat   = pglGetUniformLocationARB( glprog, "uHloeMat" );
+	prog->uhloe_refl  = pglGetUniformLocationARB( glprog, "uHloeRefl" );
+	prog->uhloe_up    = pglGetUniformLocationARB( glprog, "uHloeUp" );
+	prog->urefl_tex   = pglGetUniformLocationARB( glprog, "uReflTex" );
 
 	if( gl2wrap_config.vao_mandatory )
 	{
@@ -415,6 +426,8 @@ static gl2wrap_prog_t *GL2_GetProg( const GLuint flags )
 		pglUniform1iARB( prog->utex0, 0 );
 	if( FBitSet( prog->flags, BIT( GL2_ATTR_TEXCOORD1 )) && prog->utex1 >= 0 )
 		pglUniform1iARB( prog->utex1, 1 );
+	if( prog->urefl_tex >= 0 )
+		pglUniform1iARB( prog->urefl_tex, 3 );
 	if( gl2wrap.cur_prog )
 		pglUseProgramObjectARB( gl2wrap.cur_prog->glprog );
 	prog->glprog = glprog;
@@ -454,6 +467,12 @@ static gl2wrap_prog_t *GL2_SetProg( const GLuint flags )
 				pglUniform4fvARB( prog->uhloe_extra, 1, gl2wrap.hloe_extra );
 			if( prog->uwater_fx >= 0 )
 				pglUniform4fvARB( prog->uwater_fx, 1, gl2wrap.water_fx );
+			if( prog->uhloe_mat >= 0 )
+				pglUniform4fvARB( prog->uhloe_mat, 1, gl2wrap.hloe_mat );
+			if( prog->uhloe_refl >= 0 )
+				pglUniform4fvARB( prog->uhloe_refl, 1, gl2wrap.hloe_refl );
+			if( prog->uhloe_up >= 0 )
+				pglUniform4fvARB( prog->uhloe_up, 1, gl2wrap.hloe_up );
 			gl2wrap.uchanged = GL_FALSE;
 		}
 		GL2_UpdateMVP( prog );
@@ -1984,6 +2003,54 @@ void GL2_SetWaterFX( float intensity, float depth, float time, float look_up )
 		gl2wrap.water_fx[1] = depth;
 		gl2wrap.water_fx[2] = time;
 		gl2wrap.water_fx[3] = look_up;
+		gl2wrap.uchanged = GL_TRUE;
+	}
+}
+
+void GL2_SetHloeMat( float mode, float strength, float time, float subtype )
+{
+	if( !gl2wrap_init )
+		return;
+
+	if( gl2wrap.hloe_mat[0] != mode || gl2wrap.hloe_mat[1] != strength ||
+		gl2wrap.hloe_mat[2] != time || gl2wrap.hloe_mat[3] != subtype )
+	{
+		gl2wrap.hloe_mat[0] = mode;
+		gl2wrap.hloe_mat[1] = strength;
+		gl2wrap.hloe_mat[2] = time;
+		gl2wrap.hloe_mat[3] = subtype;
+		gl2wrap.uchanged = GL_TRUE;
+	}
+}
+
+void GL2_SetHloeRefl( float inv_w, float inv_h, float up_x, float up_y )
+{
+	if( !gl2wrap_init )
+		return;
+
+	if( gl2wrap.hloe_refl[0] != inv_w || gl2wrap.hloe_refl[1] != inv_h ||
+		gl2wrap.hloe_refl[2] != up_x || gl2wrap.hloe_refl[3] != up_y )
+	{
+		gl2wrap.hloe_refl[0] = inv_w;
+		gl2wrap.hloe_refl[1] = inv_h;
+		gl2wrap.hloe_refl[2] = up_x;
+		gl2wrap.hloe_refl[3] = up_y;
+		gl2wrap.uchanged = GL_TRUE;
+	}
+}
+
+void GL2_SetHloeUp( float up_x, float up_y, float up_z, float extra )
+{
+	if( !gl2wrap_init )
+		return;
+
+	if( gl2wrap.hloe_up[0] != up_x || gl2wrap.hloe_up[1] != up_y ||
+		gl2wrap.hloe_up[2] != up_z || gl2wrap.hloe_up[3] != extra )
+	{
+		gl2wrap.hloe_up[0] = up_x;
+		gl2wrap.hloe_up[1] = up_y;
+		gl2wrap.hloe_up[2] = up_z;
+		gl2wrap.hloe_up[3] = extra;
 		gl2wrap.uchanged = GL_TRUE;
 	}
 }
