@@ -3178,6 +3178,8 @@ static void R_HLOE_RecordReflBatch( vboarray_t *vbo, vbotexture_t *vbotex, textu
 	hloe_refl_index_count += vbotex->curindex;
 }
 
+static void R_ClearVBOState( qboolean drawlightmap, qboolean drawtextures );
+
 void R_DrawReflectivePass( void )
 {
 	if( !GL_HLOE_ReflActive() || !hloe_refl_batch_count || !tr.targets.refl.texnum || !R_HasGeneratedVBO() || !R_HasEnabledVBO() )
