@@ -902,6 +902,16 @@ static void R_DrawEntitiesOnList( void )
 
 	GL_CheckForErrors();
 
+	// Capture half-res copy of the solid scene once for floor/glass/water reflections & refraction
+	if( FBitSet( RI.rvp.flags, RF_DRAW_WORLD ) && !FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ) && ( GL_HLOE_ReflActive() || GL_HLOE_WaterReflectActive() ))
+	{
+		if( GL_HLOE_CaptureReflCopy() )
+		{
+			if( GL_HLOE_ReflActive() )
+				R_DrawReflectivePass();
+		}
+	}
+
 	// draw sprites seperately, because of alpha blending
 	for( int i = 0; i < tr.draw_list->num_solid_entities && !FBitSet( RI.rvp.flags, RF_ONLY_CLIENTDRAW ); i++ )
 	{

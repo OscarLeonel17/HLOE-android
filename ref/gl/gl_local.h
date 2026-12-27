@@ -43,6 +43,9 @@ static inline void GL2_SetPostFX( float blur_x, float blur_y, float contrast, fl
 static inline void GL2_SetBloomPass( int mode, float p1, float p2, float p3 ) { (void)mode; (void)p1; (void)p2; (void)p3; }
 static inline void GL2_SetHloeExtra( float p0, float p1, float p2, float p3 ) { (void)p0; (void)p1; (void)p2; (void)p3; }
 static inline void GL2_SetWaterFX( float intensity, float depth, float time, float look_up ) { (void)intensity; (void)depth; (void)time; (void)look_up; }
+static inline void GL2_SetHloeMat( float mode, float strength, float time, float subtype ) { (void)mode; (void)strength; (void)time; (void)subtype; }
+static inline void GL2_SetHloeRefl( float inv_w, float inv_h, float up_x, float up_y ) { (void)inv_w; (void)inv_h; (void)up_x; (void)up_y; }
+static inline void GL2_SetHloeUp( float up_x, float up_y, float up_z, float extra ) { (void)up_x; (void)up_y; (void)up_z; (void)extra; }
 #endif
 #if XASH_PS4
 #include "gnm_shim/gnm_shim.h"
@@ -210,7 +213,8 @@ typedef struct
 	gl_rendertarget_t scene;  // 3D passes, sized by r_scene_scale
 	gl_rendertarget_t screen; // 2D pass, sized like the window
 	gl_rendertarget_t bloom0; // quarter-res bloom ping
-	gl_rendertarget_t bloom1; // quarter-res bloom pong
+	gl_rendertarget_t bloom1; // eighth-res bloom pong
+	gl_rendertarget_t refl;   // half-res scene copy for reflections & water refraction
 	qboolean failed;
 } gl_rendertargets_t;
 
@@ -859,10 +863,20 @@ extern convar_t r_hloe_vm_light;
 extern convar_t r_hloe_exp_blur;
 extern convar_t r_hloe_aim_blur;
 extern convar_t r_hloe_dlight_boost;
+extern convar_t r_hloe_reflections;
+extern convar_t r_hloe_water_reflect;
+extern convar_t r_hloe_weapon_refl;
 extern convar_t r_potato;
 void GL_HLOE_InitCvars( void );
 qboolean GL_HLOE_PostProcessActive( void );
 qboolean GL_HLOE_BloomActive( void );
+qboolean GL_HLOE_ReflActive( void );
+qboolean GL_HLOE_WaterReflectActive( void );
+qboolean GL_HLOE_WeaponReflActive( void );
+int GL_HLOE_ClassifyTexture( const char *name );
+qboolean GL_HLOE_CaptureReflCopy( void );
+void GL_HLOE_BindReflTex( void );
+void R_DrawReflectivePass( void );
 float GL_HLOE_DlightScale( void );
 float GL_HLOE_GetWaterDepth( void );
 void GL_HLOE_CheckCvars( void );

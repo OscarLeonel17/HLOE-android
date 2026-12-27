@@ -30,6 +30,9 @@ CVAR_DEFINE_AUTO( r_hloe_exp_blur, "1.0", FCVAR_GLCONFIG, "explosion concussion 
 CVAR_DEFINE_AUTO( r_hloe_aim_blur, "0.0", FCVAR_GLCONFIG, "blur world background during reload/zoom while keeping weapon sharp" );
 CVAR_DEFINE_AUTO( cl_hloe_screen_blur, "0.0", 0, "persistent screen blur for SDK effects like drowning/death (0 to 10)" );
 CVAR_DEFINE_AUTO( r_hloe_dlight_boost, "1.35", FCVAR_GLCONFIG, "dynamic light brightness boost when r_hloe_fx is 1 (1.0 = normal)" );
+CVAR_DEFINE_AUTO( r_hloe_reflections, "1", FCVAR_GLCONFIG, "HL: Source style screen-space reflections on smooth floors, metal & glass (never dirt/grass/rock)" );
+CVAR_DEFINE_AUTO( r_hloe_water_reflect, "1", FCVAR_GLCONFIG, "HL: Source style transparent water with animated ripples, refraction & reflection" );
+CVAR_DEFINE_AUTO( r_hloe_weapon_refl, "1", FCVAR_GLCONFIG, "lightweight metallic Fresnel reflection on first-person weapons" );
 CVAR_DEFINE_AUTO( r_potato, "0", FCVAR_GLCONFIG, "potato mode: disable FX and drop filtering/dynamic lights for maximum FPS" );
 
 #define MAX_SUPPRESSED_DLIGHTS 4
@@ -58,6 +61,9 @@ void GL_HLOE_InitCvars( void )
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_aim_blur );
 	gEngfuncs.Cvar_RegisterVariable( &cl_hloe_screen_blur );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_dlight_boost );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_reflections );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_water_reflect );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_weapon_refl );
 	gEngfuncs.Cvar_RegisterVariable( &r_potato );
 }
 
@@ -97,6 +103,95 @@ qboolean GL_HLOE_BloomActive( void )
 		return false;
 
 	return r_hloe_bloom.value > 0.01f;
+}
+
+qboolean GL_HLOE_ReflActive( void )
+{
+	if( r_potato.value || !r_hloe_fx.value )
+		return false;
+	return r_hloe_reflections.value > 0.01f;
+}
+
+qboolean GL_HLOE_WaterReflectActive( void )
+{
+	if( r_potato.value || !r_hloe_fx.value )
+		return false;
+	return r_hloe_water_reflect.value > 0.01f;
+}
+
+qboolean GL_HLOE_WeaponReflActive( void )
+{
+	if( r_potato.value || !r_hloe_fx.value )
+		return false;
+	return r_hloe_weapon_refl.value > 0.01f;
+}
+
+void GL_HLOE_BindReflTex( void )
+{
+	if( !tr.targets.refl.texnum || !pglActiveTextureARB )
+		return;
+	gl_texture_t *tex = R_GetTexture( tr.targets.refl.texnum );
+	if( !tex || !tex->texnum )
+		return;
+	pglActiveTextureARB( GL_TEXTURE0_ARB + 3 );
+	pglBindTexture( GL_TEXTURE_2D, tex->texnum );
+	pglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
+	pglTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
+	pglActiveTextureARB( GL_TEXTURE0_ARB + glState.activeTMU );
+	float inv_w = ( tr.targets.scene.width > 0 ) ? ( 1.0f / (float)tr.targets.scene.width ) : ( 1.0f / (float)Q_max( 1, gpGlobals->width ));
+	float inv_h = ( tr.targets.scene.height > 0 ) ? ( 1.0f / (float)tr.targets.scene.height ) : ( 1.0f / (float)Q_max( 1, gpGlobals->height ));
+	float ux = RI.vright[2];
+	float uy = RI.vup[2];
+	float uz = -RI.vforward[2];
+	GL2_SetHloeRefl( inv_w, inv_h, ux, uy );
+	GL2_SetHloeUp( ux, uy, uz, 0.0f );
+}
+
+// Returns: 0 = matte (dirt/sand/grass/rock/wood/concrete), 1 = tile/floor, 2 = metal, 3 = glass/window
+int GL_HLOE_ClassifyTexture( const char *name )
+{
+	static const char *const deny[] = {
+		"dirt", "mud", "sand", "grass", "moss", "rock", "stone", "cliff",
+		"canyon", "mesa", "desert", "gravel", "snow", "soil", "earth", "ground",
+		"tierra", "arena", "pasto", "roca", "wood", "crate", "box", "ply",
+		"bark", "tree", "leaf", "bush", "plant", "vine", "fabric", "carpet",
+		"cloth", "paper", "card", "flesh", "blood", "bone", "organic", "meat",
+		"rust", "brick", "asphalt", "cobble", "plaster", "stucco", "drywall",
+		"out_", "sky", "clip", "nodraw", "trigger", "origin", "hint", "skip", "concrete", "cement", "conc", NULL
+	};
+	static const char *const glass_ok[] = {
+		"glass", "window", "wnd", "glz", "mirror", "screen", "monitor", "vidrio", "cristal", NULL
+	};
+	static const char *const metal_ok[] = {
+		"metal", "steel", "iron", "chrome", "grate", "duct", "vent", "pipe",
+		"mach", "comp", "panel", "tech", "lift", "elev", "door", "hev",
+		"charg", "vend", "soda", "disp", "sil", "plat", "alum", "tank", "rail", "trm", NULL
+	};
+	static const char *const tile_ok[] = {
+		"tile", "marble", "ceramic", "linol", "bath", "wc", "sink", "clean",
+		"check", "flr", "floor", "piso", "mosaico", "lab1_flr", "c1a0_flr", "c2a4_flr", "fifties_flr", NULL
+	};
+
+	if( !name || !name[0] || name[0] == '!' || name[0] == '*' || name[0] == '{' )
+		return 0;
+
+	for( int i = 0; deny[i]; i++ )
+		if( Q_stristr( name, deny[i] ))
+			return 0;
+
+	for( int i = 0; glass_ok[i]; i++ )
+		if( Q_stristr( name, glass_ok[i] ))
+			return 3;
+
+	for( int i = 0; metal_ok[i]; i++ )
+		if( Q_stristr( name, metal_ok[i] ))
+			return 2;
+
+	for( int i = 0; tile_ok[i]; i++ )
+		if( Q_stristr( name, tile_ok[i] ))
+			return 1;
+
+	return 0;
 }
 
 float GL_HLOE_DlightScale( void )

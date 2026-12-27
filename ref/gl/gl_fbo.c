@@ -125,6 +125,7 @@ void GL_FreeRenderTargets( void )
 	GL_FreeRenderTarget( &tr.targets.screen );
 	GL_FreeRenderTarget( &tr.targets.bloom0 );
 	GL_FreeRenderTarget( &tr.targets.bloom1 );
+	GL_FreeRenderTarget( &tr.targets.refl );
 	glState.sceneTargetDrawn = false;
 }
 
@@ -195,7 +196,8 @@ void GL_CheckRenderTargets( void )
 	int width, height;
 	float scale = bound( 0.1f, r_scene_scale.value, 8.0f );
 	qboolean bloom_wanted = GL_HLOE_BloomActive();
-	qboolean wanted = scale != 1.0f || GL_HLOE_PostProcessActive() || bloom_wanted;
+	qboolean refl_wanted = GL_HLOE_ReflActive() || GL_HLOE_WaterReflectActive();
+	qboolean wanted = scale != 1.0f || GL_HLOE_PostProcessActive() || bloom_wanted || refl_wanted;
 
 	GL_GetWindowSize( &width, &height );
 
@@ -221,7 +223,8 @@ void GL_CheckRenderTargets( void )
 	if( GL_RenderTargetsActive( ) && tr.targets.scene.width == scene_width && tr.targets.scene.height == scene_height
 		&& tr.targets.screen.width == width && tr.targets.screen.height == height
 		&& tr.targets.msaa.samples == samples
-		&& (( !bloom_wanted && tr.targets.bloom0.fbo == 0 ) || ( bloom_wanted && tr.targets.bloom0.fbo != 0 )))
+		&& (( !bloom_wanted && tr.targets.bloom0.fbo == 0 ) || ( bloom_wanted && tr.targets.bloom0.fbo != 0 ))
+		&& (( !refl_wanted && tr.targets.refl.fbo == 0 ) || ( refl_wanted && tr.targets.refl.fbo != 0 )))
 	{
 		pglBindFramebuffer( GL_FRAMEBUFFER, tr.targets.screen.fbo );
 		glState.sceneTargetDrawn = false;
@@ -265,6 +268,19 @@ void GL_CheckRenderTargets( void )
 			GL_FreeRenderTarget( &tr.targets.bloom0 );
 			GL_FreeRenderTarget( &tr.targets.bloom1 );
 			gEngfuncs.Con_Printf( S_WARN "r_hloe_bloom: can't create bloom render targets\n" );
+		}
+	}
+
+	if( refl_wanted )
+	{
+		// Half-res copy keeps water refraction & floor reflections sharp at 1/4 the fillrate
+		int refl_width = Q_max( 1, scene_width / 2 );
+		int refl_height = Q_max( 1, scene_height / 2 );
+
+		if( !GL_CreateRenderTarget( &tr.targets.refl, "*fbo_refl", refl_width, refl_height, 0, RT_COLOR_TEXTURE ))
+		{
+			GL_FreeRenderTarget( &tr.targets.refl );
+			gEngfuncs.Con_Printf( S_WARN "r_hloe_reflections: can't create reflection render target\n" );
 		}
 	}
 
@@ -346,6 +362,21 @@ GL_BindSceneTarget
 binds the surface 3D passes draw into
 ================
 */
+qboolean GL_HLOE_CaptureReflCopy( void )
+{
+	if( !GL_RenderTargetsActive() || !tr.targets.refl.fbo || !GL_Support( GL_FRAMEBUFFER_BLIT_EXT ))
+		return false;
+
+	if( tr.targets.msaa.fbo )
+	{
+		GL_BlitTarget( &tr.targets.msaa, tr.targets.scene.fbo, 0, 0, tr.targets.scene.width, tr.targets.scene.height, GL_NEAREST );
+	}
+
+	GL_BlitTarget( &tr.targets.scene, tr.targets.refl.fbo, 0, 0, tr.targets.refl.width, tr.targets.refl.height, GL_LINEAR );
+	GL_BindSceneTarget();
+	return true;
+}
+
 void GL_BindSceneTarget( void )
 {
 	if( !GL_RenderTargetsActive( ))

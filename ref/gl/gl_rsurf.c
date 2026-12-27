@@ -1542,8 +1542,16 @@ static void R_RenderBrushPoly( msurface_t *fa, int cull_type )
 
 	if( FBitSet( fa->flags, SURF_DRAWTURB ))
 	{
+		qboolean hls_water = ( GL_HLOE_WaterReflectActive() && tr.targets.refl.texnum != 0 );
+		if( hls_water )
+		{
+			GL_HLOE_BindReflTex();
+			GL2_SetHloeMat( 3.0f, bound( 0.25f, r_hloe_water.value, 2.0f ), (float)gp_cl->time, 1.0f );
+		}
 		// warp texture
 		EmitWaterPolys( fa, cull_type == CULL_BACKSIDE, R_UploadRipples( t ));
+		if( hls_water )
+			GL2_SetHloeMat( 0.0f, 0.0f, 0.0f, 0.0f );
 
 		// add lightmaps if requested
 		if( Mod_HaveLightmappedWater( ))
@@ -1553,9 +1561,21 @@ static void R_RenderBrushPoly( msurface_t *fa, int cull_type )
 	}
 	else GL_Bind( XASH_TEXTURE0, t->gl_texturenum );
 
+	int hloe_rtype = ( GL_HLOE_ReflActive() && t ) ? GL_HLOE_ClassifyTexture( t->name ) : 0;
+	if( hloe_rtype == 3 && tr.targets.refl.texnum )
+	{
+		GL_HLOE_BindReflTex();
+		GL2_SetHloeMat( 5.0f, 1.0f, (float)gp_cl->time, 3.0f );
+	}
+	else if( hloe_rtype > 0 )
+	{
+		GL2_SetHloeMat( 1.0f, 1.0f, (float)gp_cl->time, (float)hloe_rtype );
+	}
 	R_RenderFullbrightForSurface( fa, t );
 	R_RenderDetailsForSurface( fa, t );
 	DrawGLPoly( fa->polys, 0.0f, 0.0f );
+	if( hloe_rtype > 0 )
+		GL2_SetHloeMat( 0.0f, 0.0f, 0.0f, 0.0f );
 	R_RenderDecalsForSurface( fa, cull_type );
 	R_RenderLightmapForSurface( fa );
 }
@@ -1607,7 +1627,7 @@ static void R_DrawTextureChains( void )
 		if( !s || ( i == tr.skytexturenum ))
 			continue;
 
-		if(( s->flags & SURF_DRAWTURB ) && gp_movevars->wateralpha < 1.0f )
+		if(( s->flags & SURF_DRAWTURB ) && ( gp_movevars->wateralpha < 1.0f || GL_HLOE_WaterReflectActive() ))
 		{
 			R_AddToSeparatePass( &draw_wateralpha, i );
 			continue;	// draw translucent water later
@@ -1705,6 +1725,13 @@ void R_DrawWaterSurfaces( void )
 	pglTexEnvi( GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE );
 	pglColor4f( 1.0f, 1.0f, 1.0f, gp_movevars->wateralpha );
 
+	qboolean hls_water = ( GL_HLOE_WaterReflectActive() && tr.targets.refl.texnum != 0 );
+	if( hls_water )
+	{
+		GL_HLOE_BindReflTex();
+		GL2_SetHloeMat( 3.0f, bound( 0.25f, r_hloe_water.value, 2.0f ), (float)gp_cl->time, 1.0f );
+	}
+
 	for( int i = draw_wateralpha.first; i <= draw_wateralpha.last; i++ )
 	{
 		texture_t *t = WORLDMODEL->textures[i];
@@ -1726,6 +1753,9 @@ void R_DrawWaterSurfaces( void )
 
 		t->texturechain = NULL;
 	}
+
+	if( hls_water )
+		GL2_SetHloeMat( 0.0f, 0.0f, 0.0f, 0.0f );
 
 // litwater: not sure if needed
 	GL_ResetFogColor();
@@ -3111,11 +3141,105 @@ R_DrawLightmappedVBO
 Draw array for given vbotexture_t. build and draw dynamic lightmaps if present
 =====================
 */
+#define HLOE_MAX_REFL_BATCHES 96
+#define HLOE_MAX_REFL_INDICES 16384
+typedef struct
+{
+	vboarray_t *vbo;
+	texture_t *tex;
+	int refl_type;
+	uint minindex;
+	uint maxindex;
+	int index_offset;
+	int index_count;
+} hloe_refl_batch_t;
+static hloe_refl_batch_t hloe_refl_batches[HLOE_MAX_REFL_BATCHES];
+static vboindex_t hloe_refl_indices[HLOE_MAX_REFL_INDICES];
+static int hloe_refl_batch_count = 0;
+static int hloe_refl_index_count = 0;
+
+static void R_HLOE_RecordReflBatch( vboarray_t *vbo, vbotexture_t *vbotex, texture_t *texture, int refl_type )
+{
+	if( refl_type <= 0 || !vbotex->curindex || RI.currententity != CL_GetEntityByIndex( 0 ))
+		return;
+	if( hloe_refl_batch_count >= HLOE_MAX_REFL_BATCHES )
+		return;
+	if( hloe_refl_index_count + vbotex->curindex > HLOE_MAX_REFL_INDICES )
+		return;
+	hloe_refl_batch_t *b = &hloe_refl_batches[hloe_refl_batch_count++];
+	b->vbo = vbo;
+	b->tex = texture;
+	b->refl_type = refl_type;
+	b->minindex = vbotex->firstindex;
+	b->maxindex = vbotex->firstindex + vbotex->len - 1;
+	b->index_offset = hloe_refl_index_count;
+	b->index_count = vbotex->curindex;
+	memcpy( &hloe_refl_indices[hloe_refl_index_count], vbotex->indexarray, vbotex->curindex * sizeof( vboindex_t ));
+	hloe_refl_index_count += vbotex->curindex;
+}
+
+void R_DrawReflectivePass( void )
+{
+	if( !GL_HLOE_ReflActive() || !hloe_refl_batch_count || !tr.targets.refl.texnum || !R_HasGeneratedVBO() || !R_HasEnabledVBO() )
+	{
+		hloe_refl_batch_count = 0;
+		hloe_refl_index_count = 0;
+		return;
+	}
+
+	GL_HLOE_BindReflTex();
+	R_LoadIdentity();
+	GL_SelectTexture( XASH_TEXTURE1 );
+	pglDisable( GL_TEXTURE_2D );
+	GL_SelectTexture( XASH_TEXTURE0 );
+	vboarray.astate = VBO_ARRAY_NONE;
+	vboarray.tstate = VBO_TEXTURE_NONE;
+	vboarray.lstate = VBO_LIGHTMAP_NONE;
+	pglEnable( GL_BLEND );
+	pglBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
+	pglDepthMask( GL_FALSE );
+	pglDepthFunc( GL_EQUAL );
+	pglDisable( GL_ALPHA_TEST );
+	pglColor4ub( 255, 255, 255, 255 );
+
+	vboarray_t *last_vbo = NULL;
+	for( int i = 0; i < hloe_refl_batch_count; i++ )
+	{
+		hloe_refl_batch_t *b = &hloe_refl_batches[i];
+		if( b->vbo != last_vbo )
+		{
+			vboarray.astate = VBO_ARRAY_NONE;
+			vboarray.tstate = VBO_TEXTURE_NONE;
+			R_SetupVBOArrayStatic( b->vbo, false, true );
+			last_vbo = b->vbo;
+		}
+		GL_Bind( XASH_TEXTURE0, b->tex->gl_texturenum );
+		GL2_SetHloeMat( 4.0f, 1.0f, (float)gp_cl->time, (float)b->refl_type );
+		GL_DrawRangeElements( GL_TRIANGLES, b->minindex, b->maxindex, b->index_count, GL_VBOINDEX_TYPE, &hloe_refl_indices[b->index_offset] );
+	}
+
+	GL2_SetHloeMat( 0.0f, 0.0f, 0.0f, 0.0f );
+	R_ClearVBOState( false, true );
+	pglDepthFunc( GL_LEQUAL );
+	pglDepthMask( GL_TRUE );
+	pglDisable( GL_BLEND );
+	hloe_refl_batch_count = 0;
+	hloe_refl_index_count = 0;
+}
+
 static void R_DrawLightmappedVBO( vboarray_t *vbo, vbotexture_t *vbotex, texture_t *texture, int lightmap, qboolean skiplighting )
 {
 	if( vbotex->curindex )
 	{
+		int hloe_rtype = ( !skiplighting && texture && GL_HLOE_ReflActive() ) ? GL_HLOE_ClassifyTexture( texture->name ) : 0;
+		if( hloe_rtype > 0 )
+		{
+			GL2_SetHloeMat( 1.0f, 1.0f, (float)gp_cl->time, (float)hloe_rtype );
+			R_HLOE_RecordReflBatch( vbo, vbotex, texture, hloe_rtype );
+		}
 		GL_DrawRangeElements( GL_TRIANGLES, vbotex->firstindex, vbotex->firstindex + vbotex->len - 1, vbotex->curindex, GL_VBOINDEX_TYPE, vbotex->indexarray );
+		if( hloe_rtype > 0 )
+			GL2_SetHloeMat( 0.0f, 0.0f, 0.0f, 0.0f );
 
 		// draw debug lines
 		if( gl_wireframe.value && !skiplighting )
@@ -3313,6 +3437,12 @@ void R_DrawVBO( qboolean drawlightmap, qboolean drawtextures )
 
 	if( !R_HasGeneratedVBO() || !R_HasEnabledVBO() )
 		return;
+
+	if( RI.currententity == CL_GetEntityByIndex( 0 ))
+	{
+		hloe_refl_batch_count = 0;
+		hloe_refl_index_count = 0;
+	}
 
 	GL_SetupFogColorForSurfacesEx( 1, 0.5f, false );
 
