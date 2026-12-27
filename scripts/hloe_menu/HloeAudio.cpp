@@ -142,7 +142,7 @@ void CMenuHloeAudio::_Init( void )
 	lerping.SetSize( 28, 28 );
 	lerping.SetCoord( 310, 602 );
 
-	soundPhysics.szName = "Sound Physics (Eco Auto)";
+	soundPhysics.szName = "Sound Physics (Experimental)";
 	soundPhysics.onChanged = CMenuEditable::WriteCvarCb;
 	soundPhysics.SetSize( 28, 28 );
 	soundPhysics.SetCoord( 310, 640 );
