@@ -382,6 +382,7 @@ void GL_BindSceneTarget( void );
 void GL_BindScreenTarget( void );
 void GL_BindWindowTarget( void );
 void GL_PresentScreenTarget( void );
+qboolean GL_HLOE_CaptureReflCopy( void );
 #else
 static inline void GL_CheckRenderTargets( void ) { }
 static inline void GL_FreeRenderTargets( void ) { }
@@ -389,6 +390,7 @@ static inline void GL_BindSceneTarget( void ) { }
 static inline void GL_BindScreenTarget( void ) { }
 static inline void GL_BindWindowTarget( void ) { }
 static inline void GL_PresentScreenTarget( void ) { }
+static inline qboolean GL_HLOE_CaptureReflCopy( void ) { return false; }
 static inline void GL_GetSceneTargetSize( int *width, int *height )
 {
 	*width = gpGlobals->width;
@@ -874,7 +876,6 @@ qboolean GL_HLOE_ReflActive( void );
 qboolean GL_HLOE_WaterReflectActive( void );
 qboolean GL_HLOE_WeaponReflActive( void );
 int GL_HLOE_ClassifyTexture( const char *name );
-qboolean GL_HLOE_CaptureReflCopy( void );
 void GL_HLOE_BindReflTex( void );
 void R_DrawReflectivePass( void );
 float GL_HLOE_DlightScale( void );
