@@ -1542,11 +1542,39 @@ static void R_RenderBrushPoly( msurface_t *fa, int cull_type )
 
 	if( FBitSet( fa->flags, SURF_DRAWTURB ))
 	{
+		qboolean is_toxic = GL_HLOE_IsToxicWater( t ? t->name : NULL );
 		qboolean hls_water = ( GL_HLOE_WaterReflectActive() && tr.targets.refl.texnum != 0 && GL_HLOE_CaptureReflCopy() );
+		if( is_toxic && r_dynamic->value && fa->polys && fa->polys->numverts > 0 )
+		{
+			vec3_t diff;
+			VectorSubtract( fa->polys->verts[0], RI.rvp.vieworigin, diff );
+			float d2 = DotProduct( diff, diff );
+			if( d2 < 420.0f * 420.0f )
+			{
+				dlight_t *dl = NULL;
+				for( int k = 0; k < MAX_DLIGHTS; k++ )
+				{
+					if( gp_dlights[k].key == 0x484C0201 ) { dl = &gp_dlights[k]; break; }
+					if( !dl && gp_dlights[k].die < gp_cl->time ) dl = &gp_dlights[k];
+				}
+				if( dl )
+				{
+					VectorCopy( fa->polys->verts[0], dl->origin );
+					dl->origin[2] += 18.0f;
+					dl->key = 0x484C0201;
+					dl->radius = 240.0f;
+					dl->color.r = 65;
+					dl->color.g = 255;
+					dl->color.b = 85;
+					dl->die = gp_cl->time + 0.12f;
+					dl->decay = 0.0f;
+				}
+			}
+		}
 		if( hls_water )
 		{
 			GL_HLOE_BindReflTex();
-			GL2_SetHloeMat( 3.0f, bound( 0.25f, r_hloe_water.value, 2.0f ), (float)gp_cl->time, 1.0f );
+			GL2_SetHloeMat( 3.0f, bound( 0.25f, r_hloe_water.value, 2.0f ), (float)gp_cl->time, is_toxic ? 2.0f : 1.0f );
 		}
 		// warp texture
 		EmitWaterPolys( fa, cull_type == CULL_BACKSIDE, R_UploadRipples( t ));
@@ -1724,10 +1752,7 @@ void R_DrawWaterSurfaces( void )
 
 	qboolean hls_water = ( GL_HLOE_WaterReflectActive() && tr.targets.refl.texnum != 0 && GL_HLOE_CaptureReflCopy() );
 	if( hls_water )
-	{
 		GL_HLOE_BindReflTex();
-		GL2_SetHloeMat( 3.0f, bound( 0.25f, r_hloe_water.value, 2.0f ), (float)gp_cl->time, 1.0f );
-	}
 
 	for( int i = draw_wateralpha.first; i <= draw_wateralpha.last; i++ )
 	{
@@ -1739,6 +1764,10 @@ void R_DrawWaterSurfaces( void )
 
 		if( !FBitSet( s->flags, SURF_DRAWTURB ))
 			continue;
+
+		qboolean is_toxic = GL_HLOE_IsToxicWater( t->name );
+		if( hls_water )
+			GL2_SetHloeMat( 3.0f, bound( 0.25f, r_hloe_water.value, 2.0f ), (float)gp_cl->time, is_toxic ? 2.0f : 1.0f );
 
 		for( ; s; s = s->texturechain )
 		{

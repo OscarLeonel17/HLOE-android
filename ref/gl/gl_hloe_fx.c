@@ -33,6 +33,8 @@ CVAR_DEFINE_AUTO( cl_hloe_screen_blur, "0.0", 0, "persistent screen blur for SDK
 CVAR_DEFINE_AUTO( r_hloe_dlight_boost, "1.35", FCVAR_GLCONFIG, "dynamic light brightness boost when r_hloe_fx is 1 (1.0 = normal)" );
 CVAR_DEFINE_AUTO( r_hloe_reflections, "1", FCVAR_GLCONFIG, "HL: Source style screen-space reflections on smooth floors, metal & glass (never dirt/grass/rock)" );
 CVAR_DEFINE_AUTO( r_hloe_water_reflect, "1", FCVAR_GLCONFIG, "HL: Source style transparent water with animated ripples, refraction & reflection" );
+CVAR_DEFINE_AUTO( r_hloe_vignette, "0", FCVAR_GLCONFIG, "subtle dark edge vignette post-process (0 = off)" );
+CVAR_DEFINE_AUTO( r_hloe_fisheye, "0", FCVAR_GLCONFIG, "bodycam fisheye lens distortion & rounded bezel (0 = off)" );
 CVAR_DEFINE_AUTO( r_potato, "0", FCVAR_GLCONFIG, "potato mode: disable FX and drop filtering/dynamic lights for maximum FPS" );
 
 #define MAX_SUPPRESSED_DLIGHTS 4
@@ -64,6 +66,8 @@ void GL_HLOE_InitCvars( void )
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_dlight_boost );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_reflections );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_water_reflect );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_vignette );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_fisheye );
 	gEngfuncs.Cvar_RegisterVariable( &r_potato );
 }
 
@@ -85,6 +89,9 @@ qboolean GL_HLOE_PostProcessActive( void )
 		return true;
 
 	if( r_hloe_water_enable.value && r_hloe_water.value > 0.01f && ( tr.hloe_water_active || ENGINE_GET_PARM( PARM_WATER_LEVEL ) >= 3 ))
+		return true;
+
+	if( r_hloe_vignette.value > 0.01f || r_hloe_fisheye.value > 0.01f )
 		return true;
 
 	return false;
@@ -136,50 +143,73 @@ void GL_HLOE_BindReflTex( void )
 	GL2_SetHloeUp( ux, uy, uz, 0.0f );
 }
 
+qboolean GL_HLOE_IsToxicWater( const char *name )
+{
+	static const char *const toxic[] = {
+		"slime", "toxic", "acid", "radio", "rad", "nuke", "goo", "bio", "chem",
+		"waste", "sewer", "green", "sludge", "ooze", NULL
+	};
+	if( !name || !name[0] )
+		return false;
+	for( int i = 0; toxic[i]; i++ )
+	{
+		if( Q_stristr( name, toxic[i] ))
+			return true;
+	}
+	return false;
+}
+
 // Returns: 0 = matte (dirt/sand/grass/rock/wood/concrete), 1 = tile/floor, 2 = metal, 3 = glass/window
 int GL_HLOE_ClassifyTexture( const char *name )
 {
 	static const char *const deny[] = {
 		"dirt", "mud", "sand", "grass", "moss", "rock", "stone", "cliff",
-		"canyon", "mesa", "desert", "gravel", "snow", "soil", "earth", "ground",
-		"tierra", "arena", "pasto", "roca", "wood", "crate", "box", "ply",
-		"bark", "tree", "leaf", "bush", "plant", "vine", "fabric", "carpet",
-		"cloth", "paper", "card", "flesh", "blood", "bone", "organic", "meat",
-		"rust", "brick", "asphalt", "cobble", "plaster", "stucco", "drywall",
-		"out_", "sky", "clip", "nodraw", "trigger", "origin", "hint", "skip", "concrete", "cement", "conc", NULL
+		"gravel", "soil", "snow", "bark", "tree", "leaf", "leaves", "wood",
+		"plank", "crate", "brick", "cinder", "stucco", "plaster", "carpet",
+		"rug", "cloth", "fabric", "flesh", "meat", "organic", "xen", "soil",
+		"asphalt", "concrete", "desert", "canyon", "out_", "tnnl", "sky",
+		"scroll", "sign", "poster", "decal", "button", "switch", "panel",
+		"keypad", "gauge", "dial", "meter", "clock", "text", "label",
+		"warning", "stripe", "hazard", "wire", "cable", "rope", "chain",
+		"grate", "fence", "vent", "pipe", "duct", "tread", "stair",
+		"step", "ramp", "ladder", "trim", "border", "molding", "edge",
+		"ceiling", "ceil", "roof", "beam", "pillar", "column", "support",
+		"box", "barrel", "drum", "trash", "debris", "rubble", "blood",
+		"slime", "toxic", "acid", "lava", "goo", "water", "liquid",
+		"screen", "monitor", "computer", "comp", "console", "control",
+		"exit", "ammo", "med", "hev", "charger", "recharge", "clip",
+		"origin", "trigger", "nodraw", "hint", "skip", "black", "null", NULL
 	};
-	static const char *const glass_ok[] = {
-		"glass", "window", "wnd", "glz", "mirror", "screen", "monitor", "vidrio", "cristal", NULL
+	static const char *const glass[] = {
+		"glass", "window", "wnd", "mirror", NULL
 	};
-	static const char *const metal_ok[] = {
-		"metal", "steel", "iron", "chrome", "grate", "duct", "vent", "pipe",
-		"mach", "comp", "panel", "tech", "lift", "elev", "door", "hev",
-		"charg", "vend", "soda", "disp", "sil", "plat", "alum", "tank", "rail", "trm", NULL
+	static const char *const metal[] = {
+		"metal", "steel", "iron", "chrome", "alum", "plate", "door",
+		"lift", "elev", "silo", "hull", "tank", "vault", "hatch",
+		"gold", "brass", "copper", "silver", NULL
 	};
-	static const char *const tile_ok[] = {
-		"tile", "marble", "ceramic", "linol", "bath", "wc", "sink", "clean",
-		"check", "flr", "floor", "piso", "mosaico", "lab1_flr", "c1a0_flr", "c2a4_flr", "fifties_flr", NULL
+	static const char *const tile[] = {
+		"tile", "floor", "flr", "marble", "linoleum", "ceramic", "bath",
+		"kitchen", "lobby", "polished", "shiny", "lab1_flr", "lab1_floor",
+		"lab3_flr", "lab4_flr", "c1a0_flr", "c1a0_labflr", "fifties_flr",
+		"fifties_f0", "fifties_f1", "fifties_f2", "fifties_f3", "fifties_f4", NULL
 	};
-
-	if( !name || !name[0] || name[0] == '!' || name[0] == '*' || name[0] == '{' )
+	if( !name || !name[0] )
 		return 0;
-
+	if( name[0] == '{' || name[0] == '!' || name[0] == '*' || name[0] == '~' || name[0] == '+' )
+		return 0;
+	for( int i = 0; glass[i]; i++ )
+		if( Q_stristr( name, glass[i] ))
+			return 3;
 	for( int i = 0; deny[i]; i++ )
 		if( Q_stristr( name, deny[i] ))
 			return 0;
-
-	for( int i = 0; glass_ok[i]; i++ )
-		if( Q_stristr( name, glass_ok[i] ))
-			return 3;
-
-	for( int i = 0; metal_ok[i]; i++ )
-		if( Q_stristr( name, metal_ok[i] ))
+	for( int i = 0; metal[i]; i++ )
+		if( Q_stristr( name, metal[i] ))
 			return 2;
-
-	for( int i = 0; tile_ok[i]; i++ )
-		if( Q_stristr( name, tile_ok[i] ))
+	for( int i = 0; tile[i]; i++ )
+		if( Q_stristr( name, tile[i] ))
 			return 1;
-
 	return 0;
 }
 
@@ -187,8 +217,7 @@ float GL_HLOE_DlightScale( void )
 {
 	if( r_potato.value || !r_hloe_fx.value )
 		return 1.0f;
-
-	return bound( 0.2f, r_hloe_dlight_boost.value, 4.0f );
+	return bound( 0.5f, r_hloe_dlight_boost.value, 2.5f );
 }
 
 float GL_HLOE_GetWaterDepth( void )
@@ -243,8 +272,8 @@ static float GL_HLOE_AngleDelta( float a, float b )
 
 static void GL_HLOE_UpdateMotionBlur( void )
 {
+	static vec3_t prev_angles;
 	static qboolean have_prev = false;
-	static vec3_t prev_angles = { 0.0f, 0.0f, 0.0f };
 	static float smooth_x = 0.0f;
 	static float smooth_y = 0.0f;
 	float dt = (float)tr.frametime;
@@ -269,30 +298,28 @@ static void GL_HLOE_UpdateMotionBlur( void )
 		return;
 	}
 
-	float dyaw = GL_HLOE_AngleDelta( RI.rvp.viewangles[YAW], prev_angles[YAW] );
-	float dpitch = GL_HLOE_AngleDelta( RI.rvp.viewangles[PITCH], prev_angles[PITCH] );
+	float dpitch = GL_HLOE_AngleDelta( RI.rvp.viewangles[0], prev_angles[0] );
+	float dyaw = GL_HLOE_AngleDelta( RI.rvp.viewangles[1], prev_angles[1] );
 	VectorCopy( RI.rvp.viewangles, prev_angles );
 
 	float yaw_speed = dyaw / dt;
 	float pitch_speed = dpitch / dt;
-	float total_speed = (float)sqrt( yaw_speed * yaw_speed + pitch_speed * pitch_speed );
-
+	float total_speed = sqrtf( yaw_speed * yaw_speed + pitch_speed * pitch_speed );
+	float deadzone = 18.0f;
 	float target_x = 0.0f;
 	float target_y = 0.0f;
-	const float deadzone = 110.0f;
 
 	if( total_speed > deadzone )
 	{
 		float strength = bound( 0.0f, r_hloe_blur.value, 4.0f );
-		float mag = bound( 0.0f, ( total_speed - deadzone ) / 520.0f, 1.0f ) * 0.011f * strength;
-
-		target_x = ( -yaw_speed / total_speed ) * mag;
-		target_y = ( pitch_speed / total_speed ) * mag;
+		float scale = (( total_speed - deadzone ) / total_speed ) * 0.000048f * strength;
+		target_x = yaw_speed * scale;
+		target_y = pitch_speed * scale;
 	}
 
-	float lerp = bound( 0.0f, dt * 16.0f, 1.0f );
-	smooth_x += ( target_x - smooth_x ) * lerp;
-	smooth_y += ( target_y - smooth_y ) * lerp;
+	float k = bound( 0.0f, dt * 16.0f, 1.0f );
+	smooth_x += ( target_x - smooth_x ) * k;
+	smooth_y += ( target_y - smooth_y ) * k;
 
 	if( fabs( smooth_x ) < 0.00005f )
 		smooth_x = 0.0f;
@@ -313,7 +340,7 @@ static void GL_HLOE_UpdateMotionBlur( void )
 
 static void GL_HLOE_UpdateExplosionAndAimBlur( void )
 {
-	static cvar_t *cl_exp_hit = NULL;
+	static convar_t *cl_exp_hit = NULL;
 	static float exp_timer = 0.0f;
 	static float aim_smooth = 0.0f;
 	float dt = (float)tr.frametime;
@@ -326,7 +353,7 @@ static void GL_HLOE_UpdateExplosionAndAimBlur( void )
 
 	if( cl_exp_hit && cl_exp_hit->value > 0.001f )
 	{
-		float hit = bound( 0.0f, cl_exp_hit->value, 1.0f );
+		float hit = bound( 0.0f, cl_exp_hit->value, 1.5f );
 		if( hit > exp_timer )
 			exp_timer = hit;
 		gEngfuncs.Cvar_SetValue( "cl_hloe_exp_hit", 0.0f );
@@ -334,7 +361,7 @@ static void GL_HLOE_UpdateExplosionAndAimBlur( void )
 
 	if( exp_timer > 0.0f )
 	{
-		exp_timer -= dt * 0.45f;
+		exp_timer -= dt * 0.65f;
 		if( exp_timer < 0.0f )
 			exp_timer = 0.0f;
 	}
@@ -348,8 +375,8 @@ static void GL_HLOE_UpdateExplosionAndAimBlur( void )
 		tr.hloe_exp_blur = bound( 0.0f, exp_blur + screen_blur, 2.5f );
 	}
 
-	// Reload / Aim background blur (only when enabled by user and render targets are active)
 	qboolean want_aim = false;
+
 	if( !r_potato.value && r_hloe_fx.value && r_hloe_blur_enable.value && r_hloe_aim_blur.value > 0.01f && !ENGINE_GET_PARM( PARM_THIRDPERSON ) && ENGINE_GET_PARM( PARM_LOCAL_HEALTH ) > 0 )
 	{
 		if( RI.rvp.fov_x > 1.0f && RI.rvp.fov_x < 75.0f )
@@ -368,7 +395,7 @@ static void GL_HLOE_UpdateExplosionAndAimBlur( void )
 	}
 
 	float aim_target = want_aim ? bound( 0.0f, r_hloe_aim_blur.value * 0.65f, 1.5f ) : 0.0f;
-	aim_smooth += ( aim_target - aim_smooth ) * bound( 0.0f, dt * 8.0f, 1.0f );
+	aim_smooth += ( aim_target - aim_smooth ) * bound( 0.0f, dt * 10.0f, 1.0f );
 	if( aim_smooth < 0.005f )
 		aim_smooth = 0.0f;
 
@@ -381,6 +408,7 @@ static void GL_HLOE_UpdateUnderwater( void )
 	if( r_potato.value || !r_hloe_fx.value || !r_hloe_water_enable.value || r_hloe_water.value <= 0.01f || !WORLDMODEL )
 	{
 		tr.hloe_water_active = false;
+		tr.hloe_water_is_slime = false;
 		tr.hloe_water_depth = 0.0f;
 		tr.hloe_water_lookup = 0.0f;
 		return;
@@ -393,6 +421,7 @@ static void GL_HLOE_UpdateUnderwater( void )
 	if( wl < 3 )
 	{
 		tr.hloe_water_active = false;
+		tr.hloe_water_is_slime = false;
 		tr.hloe_water_depth = 0.0f;
 		tr.hloe_water_lookup = 0.0f;
 		return;
@@ -424,7 +453,29 @@ static void GL_HLOE_UpdateUnderwater( void )
 		}
 	}
 
+	qboolean is_slime = false;
+	if( WORLDMODEL )
+	{
+		mleaf_t *curleaf = gEngfuncs.Mod_PointInLeaf( RI.rvp.vieworigin, WORLDMODEL->nodes, WORLDMODEL );
+		if( curleaf && curleaf->contents == CONTENTS_SLIME )
+			is_slime = true;
+	}
+	if( !is_slime && water_ent && water_ent->model && water_ent->model->surfaces )
+	{
+		for( int s = 0; s < water_ent->model->nummodelsurfaces; s++ )
+		{
+			msurface_t *surf = &water_ent->model->surfaces[water_ent->model->firstmodelsurface + s];
+			if( surf->texinfo && surf->texinfo->texture && GL_HLOE_IsToxicWater( surf->texinfo->texture->name ))
+			{
+				is_slime = true;
+				break;
+			}
+		}
+	}
+	if( !is_slime && RI.fogEnabled && RI.fogColor[1] > RI.fogColor[0] * 1.15f && RI.fogColor[1] > RI.fogColor[2] * 1.10f )
+		is_slime = true;
 	tr.hloe_water_active = true;
+	tr.hloe_water_is_slime = is_slime;
 	tr.hloe_water_depth = bound( 0.0f, depth_units / 360.0f, 1.0f );
 	tr.hloe_water_lookup = bound( 0.0f, RI.vforward[2], 1.0f );
 }
@@ -434,17 +485,17 @@ static qboolean GL_HLOE_IsLocalFlashlightDlight( const dlight_t *dl, int local_k
 	if( dl->die < gp_cl->time || dl->radius <= 0.0f )
 		return false;
 
-	// Vanilla Half-Life flashlight dlight
+	// Standard GoldSrc/HL1 flashlight dlight (radius ~64)
 	if( dl->key == local_key && dl->radius <= 85.0f )
 		return true;
 
-	// Custom HLOE UpdateClearFlashlight dlFar (ent->index + 64)
+	// HLOE SDK flashlight beam dlight (key = local_key + 64, radius 215)
 	if( dl->key == ( local_key + 64 ) && fabs( dl->radius - 215.0f ) < 2.0f )
 		return true;
 
-	// Custom HLOE UpdateClearFlashlight dlNear (ent->index)
+	// HLOE SDK close bounce dlight (key = local_key, radius 150, warm white)
 	if( dl->key == local_key && fabs( dl->radius - 150.0f ) < 2.0f &&
-		dl->color.r == 215 && dl->color.g == 225 && dl->color.b == 240 )
+		dl->color.r >= 240 && dl->color.g >= 240 && dl->color.b >= 220 )
 		return true;
 
 	return false;
@@ -518,19 +569,17 @@ void GL_HLOE_BeginScene( void )
 	tr.hloe_hl1_flashlight = use_hl1_flashlight;
 	if( FBitSet( RI.rvp.flags, RF_DRAW_WORLD ) && !FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ))
 		tr.hloe_late_flashlight = use_flashlight;
-	GL2_SetFlashlightMode( 0, 0.0f );
 }
 
 void GL_HLOE_EndScene( void )
 {
-	for( int i = 0; i < hloe_suppressed_count; i++ )
-	{
-		if( hloe_suppressed_dls[i] )
-			hloe_suppressed_dls[i]->radius = hloe_saved_dl_radii[i];
-	}
-	hloe_suppressed_count = 0;
-
+	GL2_SetFlashlightMode( 0, 0.0f );
+	GL2_SetHloeExtra( 0.0f, 0.0f, 0.0f, 0.0f );
 	tr.hloe_flashlight_active = false;
 	tr.hloe_hl1_flashlight = false;
-	GL2_SetFlashlightMode( 0, 0.0f );
+	tr.hloe_sky_tag = false;
+
+	for( int i = 0; i < hloe_suppressed_count; i++ )
+		hloe_suppressed_dls[i]->radius = hloe_saved_dl_radii[i];
+	hloe_suppressed_count = 0;
 }

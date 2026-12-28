@@ -800,10 +800,20 @@ static void R_CheckFog( void )
 			float fl_clear = tr.hloe_flashlight_active ? 0.52f : 1.0f;
 			float d_scale = bound( 0.65f, 1.0f + depth * 0.22f * wscale - lookup * 0.18f, 1.35f ) * fl_clear;
 
-			RI.fogColor[0] = hloe_base_fog_color[0] * dark * 0.88f;
-			RI.fogColor[1] = hloe_base_fog_color[1] * dark * 0.96f;
-			RI.fogColor[2] = hloe_base_fog_color[2] * dark;
-			RI.fogDensity = hloe_base_fog_density * d_scale;
+			if( tr.hloe_water_is_slime )
+			{
+				RI.fogColor[0] = hloe_base_fog_color[0] * dark * 0.72f;
+				RI.fogColor[1] = bound( 0.0f, hloe_base_fog_color[1] * dark * 1.15f + 0.08f, 1.0f );
+				RI.fogColor[2] = hloe_base_fog_color[2] * dark * 0.58f;
+				RI.fogDensity = hloe_base_fog_density * d_scale;
+			}
+			else
+			{
+				RI.fogColor[0] = bound( 0.0f, hloe_base_fog_color[0] * dark * 0.82f, 1.0f );
+				RI.fogColor[1] = bound( 0.0f, hloe_base_fog_color[1] * dark * 1.02f + 0.05f, 1.0f );
+				RI.fogColor[2] = bound( 0.0f, hloe_base_fog_color[2] * dark * 1.14f + 0.09f, 1.0f );
+				RI.fogDensity = hloe_base_fog_density * bound( 0.55f, d_scale * 0.78f, 1.15f );
+			}
 		}
 		else
 		{
@@ -992,6 +1002,9 @@ static void R_DrawEntitiesOnList( void )
 	}
 
 	GL_CheckForErrors();
+
+	if( FBitSet( RI.rvp.flags, RF_DRAW_WORLD ) && !FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ))
+		R_DrawLocalPlayerShadow();
 
 	if( FBitSet( RI.rvp.flags, RF_DRAW_WORLD ))
 	{

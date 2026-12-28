@@ -12,9 +12,9 @@ but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 GNU General Public License for more details.
 */
-
 #ifndef GL_LOCAL_H
 #define GL_LOCAL_H
+
 #include "ref_common.h"
 #include "port.h"
 #include "xash3d_types.h"
@@ -35,6 +35,7 @@ int VGL_ShimInit( void );
 void VGL_ShimShutdown( void );
 void VGL_ShimEndFrame( void );
 #endif
+
 #if !defined(XASH_GL_STATIC)
 #include "gl2_shim/gl2_shim.h"
 #else
@@ -47,6 +48,7 @@ static inline void GL2_SetHloeMat( float mode, float strength, float time, float
 static inline void GL2_SetHloeRefl( float inv_w, float inv_h, float up_x, float up_y ) { (void)inv_w; (void)inv_h; (void)up_x; (void)up_y; }
 static inline void GL2_SetHloeUp( float up_x, float up_y, float up_z, float extra ) { (void)up_x; (void)up_y; (void)up_z; (void)extra; }
 #endif
+
 #if XASH_PS4
 #include "gnm_shim/gnm_shim.h"
 #endif
@@ -59,12 +61,10 @@ static inline void GL2_SetHloeUp( float up_x, float up_y, float up_z, float extr
 #endif
 #endif
 
-
 #include <stdio.h>
 
 // make mod_ref.h?
 #define LM_SAMPLE_SIZE             16
-
 
 
 #define BLOCK_SIZE		tr.block_size	// lightmap blocksize
@@ -82,10 +82,12 @@ static inline void GL2_SetHloeUp( float up_x, float up_y, float up_z, float extr
 #define SHADE_LAMBERT	1.4953241
 #define DEFAULT_ALPHATEST	0.0f
 
+//
+// model flags
+//
 #define R_ModelOpaque( rm )	( rm == kRenderNormal )
 #define R_StaticEntity( ent )	( VectorIsNull( ent->origin ) && VectorIsNull( ent->angles ))
 #define RP_LOCALCLIENT( e )	((e) != NULL && (e)->index == ( gp_cl->playernum + 1 ) && e->player )
-
 #define CL_IsViewEntityLocalPlayer() ( gp_cl->viewentity == ( gp_cl->playernum + 1 ))
 
 #define CULL_VISIBLE	0		// not culled
@@ -141,6 +143,7 @@ typedef struct
 
 	mleaf_t		*viewleaf;
 	mleaf_t		*oldviewleaf;
+
 	vec3_t		vforward;
 	vec3_t		vright;
 	vec3_t		vup;
@@ -168,11 +171,9 @@ typedef struct
 	matrix4x4		objectMatrix;		// currententity matrix
 	matrix4x4		worldviewMatrix;		// modelview for world
 	matrix4x4		modelviewMatrix;		// worldviewMatrix * objectMatrix
-
 	matrix4x4		projectionMatrix;
 	matrix4x4		worldviewProjectionMatrix;	// worldviewMatrix * projectionMatrix
 	byte		visbytes[(MAX_MAP_LEAFS+7)/8];// actual PVS for current frame
-
 	float		viewplanedist;
 	mplane_t		clipPlane;
 } ref_instance_t;
@@ -273,20 +274,18 @@ typedef struct
 	uint16_t *lightgammatable;
 	uint16_t *lineargammatable;
 	uint16_t *screengammatable;
-
 	uint max_entities;
 
 	ref_screen_rotation_t rotation;
 	int offset_x, offset_y; // picture position in the window, see R_SetDisplayTransform
-
 	gl_rendertargets_t targets;
-
 	qboolean hloe_flashlight_active;
 	qboolean hloe_hl1_flashlight;
 	qboolean hloe_late_flashlight;
 	qboolean hloe_late_viewmodel;
 	qboolean hloe_sky_tag;
 	qboolean hloe_water_active;
+	qboolean hloe_water_is_slime;
 	float hloe_blur_x;
 	float hloe_blur_y;
 	float hloe_exp_blur;
@@ -318,8 +317,8 @@ typedef struct
 extern ref_speeds_t		r_stats;
 extern ref_instance_t	RI;
 extern gl_globals_t	tr;
-
 extern float		gldepthmin, gldepthmax;
+
 #define r_numEntities	(tr.draw_list->num_solid_entities + tr.draw_list->num_trans_entities)
 #define r_numStatics	(r_stats.c_client_ents)
 #define Mod_AllowMaterials() (host_allow_materials->value && !FBitSet( gp_host->features, ENGINE_DISABLE_HDTEXTURES ))
@@ -451,7 +450,6 @@ void R_PushScene( void );
 void R_PopScene( void );
 void R_DrawFog( void );
 int CL_FxBlend( cl_entity_t *e );
-
 //
 //
 // gl_rsurf.c
@@ -480,7 +478,6 @@ qboolean R_HasEnabledVBO( void );
 void CL_DrawParticlesExternal( const ref_viewpass_t *rvp, qboolean trans_pass, float frametime );
 void CL_DrawParticles( double frametime, particle_t *cl_active_particles, float partsize );
 void CL_DrawTracers( double frametime, particle_t *cl_active_tracers );
-
 
 //
 // gl_sprite.c
@@ -523,8 +520,8 @@ void R_UnloadSkybox( void );
 void R_ResetRipples( void );
 void R_AnimateRipples( void );
 qboolean R_UploadRipples( texture_t *image );
-
-//#include "vid_common.h"
+//
+#include "vid_common.h"
 
 //
 // renderer exports
@@ -662,13 +659,10 @@ typedef struct
 	GLint		max_2d_texture_layers;
 	GLint		max_3d_texture_size;
 	GLint		max_cubemap_size;
-
 	GLfloat		max_texture_anisotropy;
 	GLfloat		max_texture_lod_bias;
-
 	GLint		max_vertex_uniforms;
 	GLint		max_vertex_attribs;
-
 	GLint		max_multisamples;
 
 	int		color_bits;
@@ -676,6 +670,7 @@ typedef struct
 	int		depth_bits;
 	int		stencil_bits;
 	int		msaasamples;
+
 	int		version_major;
 	int		version_minor;
 
@@ -704,14 +699,13 @@ typedef struct
 	GLint		genSTEnabled[MAX_TEXTURE_UNITS];	// 0 - disabled, OR 1 - S, OR 2 - T, OR 4 - R
 	GLint		texCoordArrayMode[MAX_TEXTURE_UNITS];	// 0 - disabled, 1 - enabled, 2 - cubemap
 	GLint		isFogEnabled;
-
 	int		faceCull;
 
 	qboolean		stencilEnabled;
 	qboolean		in2DMode;
 	qboolean		sceneTargetDrawn;
-	vec2_t		offset2D;
 
+	vec2_t		offset2D;
 	polyoffset_state_t polyoffset_state[2];
 	int num_polyoffsets;
 } glstate_t;
@@ -724,6 +718,7 @@ typedef struct
 
 extern glconfig_t		glConfig;
 extern glstate_t		glState;
+
 // move to engine
 extern glwstate_t		glw_state;
 
@@ -734,7 +729,6 @@ static inline cl_entity_t *CL_GetEntityByIndex( int index )
 {
 	if( unlikely( index < 0 || index >= tr.max_entities || !tr.entities ))
 		return NULL;
-
 	return &tr.entities[index];
 }
 
@@ -742,7 +736,6 @@ static inline model_t *CL_ModelHandle( int index )
 {
 	if( unlikely( index < 0 || index >= gp_cl->nummodels ))
 		return NULL;
-
 	return gp_cl->models[index];
 }
 
@@ -755,7 +748,6 @@ static inline uint LightToTexGamma( uint b )
 {
 	if( unlikely( b >= 1024 ))
 		return 0;
-
 	return !FBitSet( gp_host->features, ENGINE_LINEAR_GAMMA_SPACE ) ? tr.lightgammatable[b] : b;
 }
 
@@ -763,7 +755,6 @@ static inline uint ScreenGammaTable( uint b )
 {
 	if( unlikely( b >= 1024 ))
 		return 0;
-
 	return !FBitSet( gp_host->features, ENGINE_LINEAR_GAMMA_SPACE ) ? tr.screengammatable[b] : b;
 }
 
@@ -771,7 +762,6 @@ static inline uint LinearGammaTable( uint b )
 {
 	if( unlikely( b >= 1024 ))
 		return 0;
-
 	return !FBitSet( gp_host->features, ENGINE_LINEAR_GAMMA_SPACE ) ? tr.lineargammatable[b] : b;
 }
 
@@ -780,7 +770,6 @@ static inline qboolean GL_Support( int r_ext )
 	if( r_ext >= 0 && r_ext < GL_EXTCOUNT )
 		return glConfig.extension[r_ext] ? true : false;
 	gEngfuncs.Con_Printf( S_ERROR "%s: invalid extension %d\n", __func__, r_ext );
-
 	return false;
 }
 
@@ -868,6 +857,8 @@ extern convar_t r_hloe_aim_blur;
 extern convar_t r_hloe_dlight_boost;
 extern convar_t r_hloe_reflections;
 extern convar_t r_hloe_water_reflect;
+extern convar_t r_hloe_vignette;
+extern convar_t r_hloe_fisheye;
 qboolean GL_HLOE_WeaponReflActive( void );
 extern convar_t r_potato;
 void GL_HLOE_InitCvars( void );
@@ -876,7 +867,9 @@ qboolean GL_HLOE_BloomActive( void );
 qboolean GL_HLOE_ReflActive( void );
 qboolean GL_HLOE_WaterReflectActive( void );
 qboolean GL_HLOE_WeaponReflActive( void );
+qboolean GL_HLOE_IsToxicWater( const char *name );
 int GL_HLOE_ClassifyTexture( const char *name );
+void R_DrawLocalPlayerShadow( void );
 void GL_HLOE_BindReflTex( void );
 void R_DrawReflectivePass( void );
 float GL_HLOE_DlightScale( void );
@@ -894,7 +887,5 @@ void R_DrawLateViewModelPass( int width, int height );
 // engine callbacks
 //
 #include "crtlib.h"
-
-
 
 #endif // GL_LOCAL_H

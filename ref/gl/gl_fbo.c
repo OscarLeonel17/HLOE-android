@@ -466,15 +466,20 @@ void GL_BindScreenTarget( void )
 			float tonemap = ( !r_potato.value && r_hloe_fx.value && r_hloe_tonemap_enable.value ) ? bound( 0.0f, r_hloe_tonemap.value, 2.0f ) : 0.0f;
 			float radial = ( !r_potato.value && r_hloe_fx.value ) ? bound( 0.0f, tr.hloe_exp_blur + tr.hloe_aim_blur, 2.5f ) : 0.0f;
 			float water_int = tr.hloe_water_active ? bound( 0.0f, r_hloe_water.value, 2.0f ) : 0.0f;
+			float vig = ( !r_potato.value && r_hloe_fx.value ) ? bound( 0.0f, r_hloe_vignette.value, 1.5f ) : 0.0f;
+			float fish = ( !r_potato.value && r_hloe_fx.value ) ? bound( 0.0f, r_hloe_fisheye.value, 1.5f ) : 0.0f;
+			float is_slime = tr.hloe_water_is_slime ? 1.0f : 0.0f;
 
 			GL2_SetFlashlightMode( 0, 0.0f );
 			GL2_SetBloomPass( 0, 0.0f, 0.0f, 0.0f );
 			GL2_SetPostFX( tr.hloe_blur_x, tr.hloe_blur_y, r_hloe_contrast.value, r_hloe_saturation.value );
 			GL2_SetHloeExtra( 0.0f, 0.0f, tonemap, 1.0f + radial );
 			GL2_SetWaterFX( water_int, tr.hloe_water_depth, (float)gp_cl->time, tr.hloe_water_lookup );
+			GL2_SetHloeMat( vig, fish, is_slime, 0.0f );
 			pglBindFramebuffer( GL_FRAMEBUFFER, screen->fbo );
 			GL_DrawTargetQuad( &tr.targets.scene, 0, 0, screen->width, screen->height, filter, false );
 
+			GL2_SetHloeMat( 0.0f, 0.0f, 0.0f, 0.0f );
 			GL2_SetWaterFX( 0.0f, 0.0f, 0.0f, 0.0f );
 			GL2_SetHloeExtra( 0.0f, 0.0f, 0.0f, 0.0f );
 
