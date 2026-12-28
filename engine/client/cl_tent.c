@@ -1286,7 +1286,7 @@ void GAME_EXPORT R_Sprite_Explode( TEMPENTITY *pTemp, float scale, int flags )
 
 	pTemp->entity.curstate.rendermode = noadditive ? kRenderNormal :
 		drawalpha ? kRenderTransAlpha : kRenderTransAdd;
-	pTemp->entity.curstate.renderamt  = noadditive ? 0xff : 0xb4;
+	pTemp->entity.curstate.renderamt  = 0xff;
 	pTemp->entity.curstate.renderfx = 0;
 	pTemp->entity.curstate.rendercolor.r = 0;
 	pTemp->entity.curstate.rendercolor.g = 0;
@@ -1668,27 +1668,29 @@ void GAME_EXPORT R_Explosion( vec3_t pos, int model, float scale, float framerat
 		if( !FBitSet( flags, TE_EXPLFLAG_NOPARTICLES ))
 			R_FlickerParticles( pos );
 
-		if( !FBitSet( flags, TE_EXPLFLAG_NODLIGHTS ))
+		if( !Cvar_VariableInteger( "r_potato" ) && Cvar_VariableInteger( "r_dynamic" ))
 		{
-			// big flash
+			float esc = bound( 0.7f, scale, 2.0f );
+
+			// bright warm flash (always lights up dark rooms, even with NODLIGHTS)
 			dlight_t *dl = CL_AllocDlight( 0 );
 			VectorCopy( pos, dl->origin );
-			dl->radius = 200;
-			dl->color.r = 250;
-			dl->color.g = 250;
-			dl->color.b = 150;
-			dl->die = cl.time + 0.01f;
-			dl->decay = 800;
+			dl->radius = bound( 220.0f, 300.0f * esc, 620.0f );
+			dl->color.r = 255;
+			dl->color.g = 225;
+			dl->color.b = 130;
+			dl->die = cl.time + 0.18f;
+			dl->decay = 700;
 
-			// red glow
+			// lingering orange fire glow
 			dl = CL_AllocDlight( 0 );
 			VectorCopy( pos, dl->origin );
-			dl->radius = 150;
+			dl->radius = bound( 170.0f, 230.0f * esc, 480.0f );
 			dl->color.r = 255;
-			dl->color.g = 190;
-			dl->color.b = 40;
-			dl->die = cl.time + 1.0f;
-			dl->decay = 200;
+			dl->color.g = 140;
+			dl->color.b = 35;
+			dl->die = cl.time + 0.95f;
+			dl->decay = 240;
 		}
 	}
 
@@ -2016,7 +2018,19 @@ void CL_ParseTempEntity( sizebuf_t *msg, connprotocol_t proto )
 		pos[0] = MSG_ReadCoord( pbuf );
 		pos[1] = MSG_ReadCoord( pbuf );
 		pos[2] = MSG_ReadCoord( pbuf );
-		R_BlobExplosion( pos );
+		
+R_BlobExplosion( pos );
+		if( !Cvar_VariableInteger( "r_potato" ) && Cvar_VariableInteger( "r_dynamic" ))
+		{
+			dl = CL_AllocDlight( 0 );
+			VectorCopy( pos, dl->origin );
+			dl->radius = 280;
+			dl->color.r = 210;
+			dl->color.g = 240;
+			dl->color.b = 170;
+			dl->die = cl.time + 0.50f;
+			dl->decay = 420;
+		}
 
 		if(( name = SoundList_Get( Explode, 0 )))
 		{
@@ -2084,8 +2098,11 @@ void CL_ParseTempEntity( sizebuf_t *msg, connprotocol_t proto )
 
 		dl = CL_AllocDlight( 0 );
 		VectorCopy( pos, dl->origin );
-		dl->radius = 350;
-		dl->die = cl.time + 0.5;
+		dl->radius = 360;
+		dl->color.r = 255;
+		dl->color.g = 195;
+		dl->color.b = 85;
+		dl->die = cl.time + 0.65f;
 		dl->decay = 300;
 
 		if(( name = SoundList_Get( Explode, 0 )))
