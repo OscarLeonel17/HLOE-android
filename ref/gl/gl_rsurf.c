@@ -1542,7 +1542,7 @@ static void R_RenderBrushPoly( msurface_t *fa, int cull_type )
 
 	if( FBitSet( fa->flags, SURF_DRAWTURB ))
 	{
-		qboolean hls_water = ( GL_HLOE_WaterReflectActive() && tr.targets.refl.texnum != 0 );
+		qboolean hls_water = ( GL_HLOE_WaterReflectActive() && tr.targets.refl.texnum != 0 && GL_HLOE_CaptureReflCopy() );
 		if( hls_water )
 		{
 			GL_HLOE_BindReflTex();
@@ -1562,7 +1562,7 @@ static void R_RenderBrushPoly( msurface_t *fa, int cull_type )
 	else GL_Bind( XASH_TEXTURE0, t->gl_texturenum );
 
 	int hloe_rtype = ( GL_HLOE_ReflActive() && t ) ? GL_HLOE_ClassifyTexture( t->name ) : 0;
-	qboolean hloe_glass = ( hloe_rtype == 3 && tr.targets.refl.texnum );
+	qboolean hloe_glass = ( hloe_rtype == 3 && tr.targets.refl.texnum != 0 && GL_HLOE_CaptureReflCopy() );
 	if( hloe_glass )
 	{
 		GL_HLOE_BindReflTex();
@@ -1722,7 +1722,7 @@ void R_DrawWaterSurfaces( void )
 	pglTexEnvi( GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE );
 	pglColor4f( 1.0f, 1.0f, 1.0f, gp_movevars->wateralpha );
 
-	qboolean hls_water = ( GL_HLOE_WaterReflectActive() && tr.targets.refl.texnum != 0 );
+	qboolean hls_water = ( GL_HLOE_WaterReflectActive() && tr.targets.refl.texnum != 0 && GL_HLOE_CaptureReflCopy() );
 	if( hls_water )
 	{
 		GL_HLOE_BindReflTex();
@@ -3179,7 +3179,7 @@ static void R_ClearVBOState( qboolean drawlightmap, qboolean drawtextures );
 
 void R_DrawReflectivePass( void )
 {
-	if( !GL_HLOE_ReflActive() || !hloe_refl_batch_count || !tr.targets.refl.texnum || !R_HasGeneratedVBO() || !R_HasEnabledVBO() )
+	if( !GL_HLOE_ReflActive() || !hloe_refl_batch_count || !tr.targets.refl.texnum || !R_HasGeneratedVBO() || !R_HasEnabledVBO() || !GL_HLOE_CaptureReflCopy() )
 	{
 		hloe_refl_batch_count = 0;
 		hloe_refl_index_count = 0;

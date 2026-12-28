@@ -258,9 +258,9 @@ void GL_CheckRenderTargets( void )
 
 	if( bloom_wanted )
 	{
-		// 1/8 resolution cuts bloom fillrate by 4x on mobile GPUs while keeping soft glow
-		int bloom_width = Q_max( 1, scene_width / 8 );
-		int bloom_height = Q_max( 1, scene_height / 8 );
+		// 1/16 resolution cuts bloom fillrate by 4x vs 1/8 while keeping soft glow
+		int bloom_width = Q_max( 1, scene_width / 16 );
+		int bloom_height = Q_max( 1, scene_height / 16 );
 
 		if( !GL_CreateRenderTarget( &tr.targets.bloom0, "*fbo_bloom0", bloom_width, bloom_height, 0, RT_COLOR_TEXTURE )
 			|| !GL_CreateRenderTarget( &tr.targets.bloom1, "*fbo_bloom1", bloom_width, bloom_height, 0, RT_COLOR_TEXTURE ))
@@ -273,9 +273,9 @@ void GL_CheckRenderTargets( void )
 
 	if( refl_wanted )
 	{
-		// Half-res copy keeps water refraction & floor reflections sharp at 1/4 the fillrate
-		int refl_width = Q_max( 1, scene_width / 2 );
-		int refl_height = Q_max( 1, scene_height / 2 );
+		// Quarter-res copy keeps HL:S water & glossy floor reflections fast on mobile GPUs
+		int refl_width = Q_max( 1, scene_width / 4 );
+		int refl_height = Q_max( 1, scene_height / 4 );
 
 		if( !GL_CreateRenderTarget( &tr.targets.refl, "*fbo_refl", refl_width, refl_height, 0, RT_COLOR_TEXTURE ))
 		{
@@ -362,10 +362,15 @@ GL_BindSceneTarget
 binds the surface 3D passes draw into
 ================
 */
+static qboolean hloe_refl_captured = false;
+
 qboolean GL_HLOE_CaptureReflCopy( void )
 {
 	if( !GL_RenderTargetsActive() || !tr.targets.refl.fbo || !GL_Support( GL_FRAMEBUFFER_BLIT_EXT ))
 		return false;
+
+	if( hloe_refl_captured )
+		return true;
 
 	if( tr.targets.msaa.fbo )
 	{
@@ -374,6 +379,7 @@ qboolean GL_HLOE_CaptureReflCopy( void )
 
 	GL_BlitTarget( &tr.targets.scene, tr.targets.refl.fbo, 0, 0, tr.targets.refl.width, tr.targets.refl.height, GL_LINEAR );
 	GL_BindSceneTarget();
+	hloe_refl_captured = true;
 	return true;
 }
 
@@ -416,6 +422,7 @@ then binds the screen target for 2D drawing
 void GL_BindScreenTarget( void )
 {
 	const gl_rendertarget_t *screen = &tr.targets.screen;
+	hloe_refl_captured = false;
 
 	if( !GL_RenderTargetsActive( ))
 		return;
@@ -462,9 +469,7 @@ void GL_BindScreenTarget( void )
 			GL2_SetFlashlightMode( 0, 0.0f );
 			GL2_SetBloomPass( 0, 0.0f, 0.0f, 0.0f );
 			GL2_SetPostFX( tr.hloe_blur_x, tr.hloe_blur_y, r_hloe_contrast.value, r_hloe_saturation.value );
-			// uHloeExtra.x carries sky sun-glare factor when looking up above water
-			float sun_glare = ( !tr.hloe_water_active && !r_potato.value && r_hloe_fx.value && r_hloe_sky_bloom.value > 0.01f ) ? bound( 0.0f, ( RI.vforward[2] + 0.05f ) * 1.15f, 1.0f ) * Q_min( r_hloe_sky_bloom.value, 1.25f ) : 0.0f;
-			GL2_SetHloeExtra( sun_glare, 0.0f, tonemap, 1.0f + radial );
+			GL2_SetHloeExtra( 0.0f, 0.0f, tonemap, 1.0f + radial );
 			GL2_SetWaterFX( water_int, tr.hloe_water_depth, (float)gp_cl->time, tr.hloe_water_lookup );
 			pglBindFramebuffer( GL_FRAMEBUFFER, screen->fbo );
 			GL_DrawTargetQuad( &tr.targets.scene, 0, 0, screen->width, screen->height, filter, false );
