@@ -41,6 +41,8 @@ private:
 	CMenuCheckBox waterEnable;
 	CMenuCheckBox reflections;
 	CMenuCheckBox waterReflect;
+	CMenuCheckBox vignette;
+	CMenuCheckBox fisheye;
 	CMenuCheckBox vmLight;
 	CMenuSlider   muzzleLight;
 	CMenuCheckBox flashlight;
@@ -76,6 +78,8 @@ void CMenuHloeFx::GetConfig( void )
 	waterEnable.LinkCvar( "r_hloe_water_enable" );
 	reflections.LinkCvar( "r_hloe_reflections" );
 	waterReflect.LinkCvar( "r_hloe_water_reflect" );
+	vignette.LinkCvar( "r_hloe_vignette" );
+	fisheye.LinkCvar( "r_hloe_fisheye" );
 	vmLight.LinkCvar( "r_hloe_vm_light" );
 	muzzleLight.LinkCvar( "cl_hloe_muzzle_light" );
 	flashlight.LinkCvar( "r_hloe_flashlight" );
@@ -145,6 +149,8 @@ void CMenuHloeFx::ResetDefaults( void )
 	EngFuncs::CvarSetValue( "r_hloe_water_enable", 1.0f );
 	EngFuncs::CvarSetValue( "r_hloe_reflections", 1.0f );
 	EngFuncs::CvarSetValue( "r_hloe_water_reflect", 1.0f );
+	EngFuncs::CvarSetValue( "r_hloe_vignette", 0.0f );
+	EngFuncs::CvarSetValue( "r_hloe_fisheye", 0.0f );
 	EngFuncs::CvarSetValue( "r_hloe_vm_light", 1.0f );
 	EngFuncs::CvarSetValue( "cl_hloe_muzzle_light", 1.0f );
 	EngFuncs::CvarSetValue( "r_hloe_flashlight", 1.0f );
@@ -188,6 +194,8 @@ void CMenuHloeFx::SaveAndPopMenu( void )
 	waterEnable.WriteCvar();
 	reflections.WriteCvar();
 	waterReflect.WriteCvar();
+	vignette.WriteCvar();
+	fisheye.WriteCvar();
 	vmLight.WriteCvar();
 	muzzleLight.WriteCvar();
 	flashlight.WriteCvar();
@@ -251,7 +259,7 @@ void CMenuHloeFx::_Init( void )
 	expBlur.SetCoord( 290, 613 );
 	expBlur.size.w = 275;
 
-	// Right top: 13 checkboxes in 2 clean columns (step 26px, bottom 332, clear gap before y=397)
+	// Right top: 15 checkboxes in 2 clean columns (step 26px, max bottom 358, clear gap before y=397)
 	hloeFx.szName = "HLOE FX";
 	hloeFx.onChanged = VoidCb( &CMenuHloeFx::OnHloeFxChanged );
 	hloeFx.SetSize( 24, 24 );
@@ -317,6 +325,16 @@ void CMenuHloeFx::_Init( void )
 	waterReflect.SetSize( 24, 24 );
 	waterReflect.SetCoord( 805, 282 );
 
+	vignette.szName = "Vineta";
+	vignette.onChanged = CMenuEditable::WriteCvarCb;
+	vignette.SetSize( 24, 24 );
+	vignette.SetCoord( 595, 334 );
+
+	fisheye.szName = "Ojo de pez";
+	fisheye.onChanged = CMenuEditable::WriteCvarCb;
+	fisheye.SetSize( 24, 24 );
+	fisheye.SetCoord( 805, 308 );
+
 	// Right bottom: 5 sliders aligned row-for-row with left column (clear gap below checkboxes)
 	muzzleLight.szName = "Luz al disparar";
 	muzzleLight.Setup( 0.0f, 4.0f, 0.1f );
@@ -368,6 +386,8 @@ void CMenuHloeFx::_Init( void )
 	AddItem( waterEnable );
 	AddItem( reflections );
 	AddItem( waterReflect );
+	AddItem( vignette );
+	AddItem( fisheye );
 	AddItem( vmLight );
 	AddItem( muzzleLight );
 	AddItem( flashlight );
