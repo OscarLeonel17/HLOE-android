@@ -3138,8 +3138,9 @@ R_DrawLightmappedVBO
 Draw array for given vbotexture_t. build and draw dynamic lightmaps if present
 =====================
 */
-#define HLOE_MAX_REFL_BATCHES 96
-#define HLOE_MAX_REFL_INDICES 16384
+
+#define HLOE_MAX_REFL_BATCHES 256
+#define HLOE_MAX_REFL_INDICES 49152
 typedef struct
 {
 	vboarray_t *vbo;
@@ -3188,8 +3189,10 @@ void R_DrawReflectivePass( void )
 
 	GL_HLOE_BindReflTex();
 	R_LoadIdentity();
-	GL_SelectTexture( XASH_TEXTURE1 );
+	
+GL_SelectTexture( XASH_TEXTURE1 );
 	pglDisable( GL_TEXTURE_2D );
+	pglDisableClientState( GL_TEXTURE_COORD_ARRAY );
 	GL_SelectTexture( XASH_TEXTURE0 );
 	vboarray.astate = VBO_ARRAY_NONE;
 	vboarray.tstate = VBO_TEXTURE_NONE;
@@ -3197,7 +3200,8 @@ void R_DrawReflectivePass( void )
 	pglEnable( GL_BLEND );
 	pglBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
 	pglDepthMask( GL_FALSE );
-	pglDepthFunc( GL_EQUAL );
+	pglDepthFunc( GL_LEQUAL );
+	GL_PushPolygonOffset( -1.0f, -1.0f );
 	pglDisable( GL_ALPHA_TEST );
 	pglColor4ub( 255, 255, 255, 255 );
 
@@ -3219,6 +3223,7 @@ void R_DrawReflectivePass( void )
 
 	GL2_SetHloeMat( 0.0f, 0.0f, 0.0f, 0.0f );
 	R_ClearVBOState( false, true );
+	GL_PopPolygonOffset();
 	pglDepthFunc( GL_LEQUAL );
 	pglDepthMask( GL_TRUE );
 	pglDisable( GL_BLEND );

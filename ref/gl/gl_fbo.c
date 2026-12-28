@@ -219,11 +219,14 @@ void GL_CheckRenderTargets( void )
 	int scene_width = Q_max( 1, Q_rint( width * scale ));
 	int scene_height = Q_max( 1, Q_rint( height * scale ));
 	int samples = GL_SceneTargetSamples();
+	int bloom_div = r_hloe_bloom_low.value ? 16 : 8;
+	int bloom_width = Q_max( 1, scene_width / bloom_div );
+	int bloom_height = Q_max( 1, scene_height / bloom_div );
 
 	if( GL_RenderTargetsActive( ) && tr.targets.scene.width == scene_width && tr.targets.scene.height == scene_height
 		&& tr.targets.screen.width == width && tr.targets.screen.height == height
 		&& tr.targets.msaa.samples == samples
-		&& (( !bloom_wanted && tr.targets.bloom0.fbo == 0 ) || ( bloom_wanted && tr.targets.bloom0.fbo != 0 ))
+		&& (( !bloom_wanted && tr.targets.bloom0.fbo == 0 ) || ( bloom_wanted && tr.targets.bloom0.fbo != 0 && tr.targets.bloom0.width == bloom_width && tr.targets.bloom0.height == bloom_height ))
 		&& (( !refl_wanted && tr.targets.refl.fbo == 0 ) || ( refl_wanted && tr.targets.refl.fbo != 0 )))
 	{
 		pglBindFramebuffer( GL_FRAMEBUFFER, tr.targets.screen.fbo );
@@ -258,9 +261,7 @@ void GL_CheckRenderTargets( void )
 
 	if( bloom_wanted )
 	{
-		// 1/16 resolution cuts bloom fillrate by 4x vs 1/8 while keeping soft glow
-		int bloom_width = Q_max( 1, scene_width / 16 );
-		int bloom_height = Q_max( 1, scene_height / 16 );
+		// Default 1/8 bloom, optional 1/16 via r_hloe_bloom_low for extra FPS
 
 		if( !GL_CreateRenderTarget( &tr.targets.bloom0, "*fbo_bloom0", bloom_width, bloom_height, 0, RT_COLOR_TEXTURE )
 			|| !GL_CreateRenderTarget( &tr.targets.bloom1, "*fbo_bloom1", bloom_width, bloom_height, 0, RT_COLOR_TEXTURE ))
@@ -499,12 +500,19 @@ void GL_BindScreenTarget( void )
 
 		if( tr.hloe_late_viewmodel )
 		{
+			float vm_tonemap = ( !r_potato.value && r_hloe_fx.value && r_hloe_tonemap_enable.value ) ? bound( 0.0f, r_hloe_tonemap.value, 2.0f ) : 0.0f;
+			float vm_bloom = bloom ? bound( 0.0f, r_hloe_bloom.value, 3.0f ) : 0.0f;
+			float vm_thresh = bloom ? bound( 0.1f, r_hloe_bloom_threshold.value, 0.98f ) : 0.98f;
 			pglBindFramebuffer( GL_FRAMEBUFFER, screen->fbo );
+			GL2_SetPostFX( 0.0f, 0.0f, r_hloe_contrast.value, r_hloe_saturation.value );
+			GL2_SetHloeExtra( vm_bloom, vm_thresh, vm_tonemap, 0.35f );
 			tr.hloe_flashlight_active = tr.hloe_late_flashlight;
 			R_DrawLateViewModelPass( screen->width, screen->height );
 			tr.hloe_flashlight_active = false;
 			tr.hloe_late_viewmodel = false;
 			GL2_SetFlashlightMode( 0, 0.0f );
+			GL2_SetHloeExtra( 0.0f, 0.0f, 0.0f, 0.0f );
+			GL2_SetPostFX( 0.0f, 0.0f, 1.0f, 1.0f );
 		}
 
 		glState.sceneTargetDrawn = false;

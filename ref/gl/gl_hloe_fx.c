@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 CVAR_DEFINE_AUTO( r_hloe_fx, "1", FCVAR_GLCONFIG, "enable HLOE post-process effects (bloom, tonemap, blur, underwater FX)" );
 CVAR_DEFINE_AUTO( r_hloe_flashlight, "1", FCVAR_GLCONFIG, "enable HL2-style projected flashlight cone independently of potato mode" );
 CVAR_DEFINE_AUTO( r_hloe_bloom_enable, "1", FCVAR_GLCONFIG, "quick toggle for bloom & sky bloom (turn off to boost FPS)" );
+CVAR_DEFINE_AUTO( r_hloe_bloom_low, "0", FCVAR_GLCONFIG, "use 1/16 resolution bloom instead of 1/8 to save FPS" );
 CVAR_DEFINE_AUTO( r_hloe_blur_enable, "1", FCVAR_GLCONFIG, "quick toggle for camera/explosion/aim blur (turn off to boost FPS)" );
 CVAR_DEFINE_AUTO( r_hloe_tonemap_enable, "1", FCVAR_GLCONFIG, "quick toggle for GTA-style dark contrast curve" );
 CVAR_DEFINE_AUTO( r_hloe_water_enable, "1", FCVAR_GLCONFIG, "quick toggle for underwater waves, darkening & caustics" );
@@ -44,6 +45,7 @@ void GL_HLOE_InitCvars( void )
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_fx );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_flashlight );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_bloom_enable );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_bloom_low );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_blur_enable );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_tonemap_enable );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_water_enable );
@@ -67,12 +69,11 @@ void GL_HLOE_InitCvars( void )
 
 qboolean GL_HLOE_PostProcessActive( void )
 {
-	// Allow contrast and saturation adjustments even in Potato mode
-	if( fabs( r_hloe_contrast.value - 1.0f ) > 0.001f || fabs( r_hloe_saturation.value - 1.0f ) > 0.001f )
-		return true;
-
 	if( r_potato.value || !r_hloe_fx.value )
 		return false;
+
+	if( fabs( r_hloe_contrast.value - 1.0f ) > 0.001f || fabs( r_hloe_saturation.value - 1.0f ) > 0.001f )
+		return true;
 
 	if( cl_hloe_screen_blur.value > 0.01f )
 		return true;
@@ -91,7 +92,10 @@ qboolean GL_HLOE_PostProcessActive( void )
 
 qboolean GL_HLOE_BloomActive( void )
 {
-	if( r_potato.value || !r_hloe_fx.value || !r_hloe_bloom_enable.value )
+	if( r_potato.value || !r_hloe_fx.value )
+		return false;
+
+	if( !r_hloe_bloom_enable.value && !r_hloe_bloom_low.value )
 		return false;
 
 	return r_hloe_bloom.value > 0.01f;

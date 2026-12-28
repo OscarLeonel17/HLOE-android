@@ -853,6 +853,7 @@ extern convar_t r_hloe_blur;
 extern convar_t r_hloe_contrast;
 extern convar_t r_hloe_saturation;
 extern convar_t r_hloe_bloom_enable;
+extern convar_t r_hloe_bloom_low;
 extern convar_t r_hloe_blur_enable;
 extern convar_t r_hloe_tonemap_enable;
 extern convar_t r_hloe_water_enable;
