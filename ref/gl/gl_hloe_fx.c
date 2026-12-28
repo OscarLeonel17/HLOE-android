@@ -340,7 +340,7 @@ static void GL_HLOE_UpdateMotionBlur( void )
 
 static void GL_HLOE_UpdateExplosionAndAimBlur( void )
 {
-	static convar_t *cl_exp_hit = NULL;
+	static cvar_t *cl_exp_hit = NULL;
 	static float exp_timer = 0.0f;
 	static float aim_smooth = 0.0f;
 	float dt = (float)tr.frametime;

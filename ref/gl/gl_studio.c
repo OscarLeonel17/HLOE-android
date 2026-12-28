@@ -33,6 +33,7 @@ typedef struct
 
 // never gonna change, just shut up const warning
 CVAR_DEFINE_AUTO( r_shadows, "0", 0, "draw ugly shadows" );
+static qboolean hloe_shadow_only = false;
 
 static const vec3_t hullcolor[8] =
 {
@@ -2671,7 +2672,30 @@ static void R_StudioDrawPointsShadow( void )
 	if( RI.currententity == tr.viewent )
 		return;
 
+	if( RI.currentmodel && Q_stristr( RI.currentmodel->name, "player_legs" ))
+		return;
+
 	if( RI.currentmodel && ( RI.currentmodel->maxs[2] - RI.currentmodel->mins[2] ) < 16.0f )
+		return;
+
+	vec3_t trace_src, trace_dst;
+	float floor_z = g_studio.lightspot[2];
+	qboolean have_floor = false;
+	VectorCopy( RI.currententity->origin, trace_src );
+	trace_src[2] += 8.0f;
+	VectorCopy( trace_src, trace_dst );
+	trace_dst[2] -= 1024.0f;
+	pmtrace_t tr_floor = gEngfuncs.CL_TraceLine( trace_src, trace_dst, PM_WORLD_ONLY );
+	if( !tr_floor.allsolid && !tr_floor.startsolid && tr_floor.fraction < 1.0f )
+	{
+		floor_z = tr_floor.endpos[2];
+		have_floor = true;
+	}
+	else if( g_studio.lightspot[2] <= RI.currententity->origin[2] + 4.0f && ( RI.currententity->origin[2] - g_studio.lightspot[2] ) <= 96.0f )
+	{
+		have_floor = true;
+	}
+	if( !have_floor )
 		return;
 
 	if( glState.stencilEnabled )
@@ -2704,10 +2728,10 @@ static void R_StudioDrawPointsShadow( void )
 			for( ; i > 0; i--, ptricmds += 4 )
 			{
 				float *av = g_studio.verts[ptricmds[0]];
-				float dz = bound( 0.0f, av[2] - g_studio.lightspot[2], 72.0f );
+				float dz = bound( 0.0f, av[2] - floor_z, 72.0f );
 				point[0] = av[0] - (vec_x * dz);
 				point[1] = av[1] - (vec_y * dz);
-				point[2] = g_studio.lightspot[2] + 1.0f;
+				point[2] = floor_z + 1.0f;
 
 				pglVertex3fv( point );
 			}
@@ -2792,7 +2816,12 @@ static void GL_StudioDrawShadow( void )
 		pglStencilOp( GL_KEEP, GL_KEEP, GL_INCR );
 	}
 
+	int old_cull = glState.faceCull;
+	GL_Cull( GL_NONE );
+	GL_PushPolygonOffset( -1.0f, -2.0f );
 	R_StudioDrawPointsShadow();
+	GL_PopPolygonOffset();
+	GL_Cull( (GLenum)old_cull );
 
 	pglDepthMask( GL_TRUE );
 	pglEnable( GL_TEXTURE_2D );
@@ -2825,8 +2854,11 @@ static void R_StudioRenderFinal( void )
 		{
 			R_StudioSetupModel( i, (void**)&m_pBodyPart, (void**)&m_pSubModel );
 
-			GL_StudioSetRenderMode( rendermode );
-			R_StudioDrawPoints();
+			if( !hloe_shadow_only )
+			{
+				GL_StudioSetRenderMode( rendermode );
+				R_StudioDrawPoints();
+			}
 			GL_StudioDrawShadow();
 		}
 	}
@@ -3160,7 +3192,7 @@ static int R_StudioDrawPlayer( int flags, entity_state_t *pplayer )
 		R_StudioRenderModel( );
 		m_pPlayerInfo = NULL;
 
-		if( pplayer->weaponmodel )
+		if( pplayer->weaponmodel && !hloe_shadow_only )
 		{
 			cl_entity_t	saveent = *RI.currententity;
 			model_t		*pweaponmodel = CL_ModelHandle( pplayer->weaponmodel );
