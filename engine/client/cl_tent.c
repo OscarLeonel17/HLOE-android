@@ -848,7 +848,7 @@ void GAME_EXPORT R_MuzzleFlash( const vec3_t pos, int type )
 	float scale = ( type / 10 ) * 0.1f;
 	if( scale == 0.0f ) scale = 0.5f;
 
-	if( cl_hloe_muzzle_light.value > 0.01f && !Cvar_VariableInteger( "r_potato" ) && Cvar_VariableInteger( "r_hloe_fx" ) && Cvar_VariableInteger( "r_dynamic" ))
+	if( cl_hloe_muzzle_light.value > 0.01f && Cvar_VariableInteger( "r_dynamic" ))
 	{
 		float ml = bound( 0.0f, cl_hloe_muzzle_light.value, 4.0f );
 		dlight_t *dl = CL_AllocDlight( 0 );
@@ -1668,7 +1668,7 @@ void GAME_EXPORT R_Explosion( vec3_t pos, int model, float scale, float framerat
 		if( !FBitSet( flags, TE_EXPLFLAG_NOPARTICLES ))
 			R_FlickerParticles( pos );
 
-		if( !Cvar_VariableInteger( "r_potato" ) && Cvar_VariableInteger( "r_dynamic" ))
+		if( Cvar_VariableInteger( "r_dynamic" ))
 		{
 			float esc = bound( 0.7f, scale, 2.0f );
 
@@ -2020,7 +2020,7 @@ void CL_ParseTempEntity( sizebuf_t *msg, connprotocol_t proto )
 		pos[2] = MSG_ReadCoord( pbuf );
 		
 R_BlobExplosion( pos );
-		if( !Cvar_VariableInteger( "r_potato" ) && Cvar_VariableInteger( "r_dynamic" ))
+		if( Cvar_VariableInteger( "r_dynamic" ))
 		{
 			dl = CL_AllocDlight( 0 );
 			VectorCopy( pos, dl->origin );
