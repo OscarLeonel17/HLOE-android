@@ -147,7 +147,6 @@ static const sx_preset_t *ptable = rgsxpre;
 static CVAR_DEFINE_AUTO( room_off, "0", FCVAR_ARCHIVE, "disable DSP processing (GoldSrc compatible cvar)" );
 static CVAR_DEFINE_AUTO( dsp_coeff_table, "0", FCVAR_ARCHIVE, "select DSP coefficient table: 0 for release or 1 for alpha 0.52" );
 static CVAR_DEFINE_AUTO( room_type, "0",  0, "current room type preset" );
-
 static CVAR_DEFINE( roomwater_type, "waterroom_type", "14", 0, "water room type" );
 static CVAR_DEFINE( hisound, "room_hires", "2", FCVAR_ARCHIVE, "dsp quality. 1 for 22k, 2 for 44k(recommended) and 3 for 96k" );
 
@@ -172,8 +171,11 @@ static int			idsp_dma_speed;
 int			idsp_room;
 static int			room_typeprev;
 static int			hloe_sp_room = 0;
+static int			hloe_sp_pending_room = 0;
+static int			hloe_sp_pending_hits = 0;
 static float			hloe_sp_muffle = 0.0f;
 static float			hloe_sp_next_check = 0.0f;
+static int			hloe_dly_prev_r = 0;
 
 // routines
 static int			sxamodl, sxamodr;      // amplitude modulation values
@@ -185,7 +187,6 @@ static int			sxhires;
 static dly_t monodly;
 static dly_t reverbdly[2];
 static dly_t stereodly;
-
 static int			rgsxlp[MAXLP];
 
 static void SX_Profiling_f( void );
@@ -199,6 +200,7 @@ SX_ReloadRoomFX
 static void SX_ReloadRoomFX( void )
 {
 	SetBits( sxste_delay.flags, FCVAR_CHANGED );
+	SetBits( sxrvb_size.flags, FCVAR_CHANGED );
 	SetBits( sxrvb_feedback.flags, FCVAR_CHANGED );
 	SetBits( sxdly_delay.flags, FCVAR_CHANGED );
 	SetBits( room_type.flags, FCVAR_CHANGED );
@@ -221,10 +223,9 @@ void SX_Init( void )
 	stereodly = nulldly;
 
 	memset( rgsxlp, 0, sizeof( rgsxlp ));
-
 	sxamodr = sxamodl = sxamodrt = sxamodlt = 255;
-	idsp_dma_speed = SOUND_11k;
 
+	idsp_dma_speed = SOUND_11k;
 	Cvar_RegisterVariable( &hisound );
 	sxhires = 2;
 
@@ -233,21 +234,17 @@ void SX_Init( void )
 
 	Cvar_RegisterVariable( &room_off );
 	Cvar_RegisterVariable( &dsp_coeff_table );
-
 	Cvar_RegisterVariable( &roomwater_type );
 	Cvar_RegisterVariable( &room_type );
 
 	Cvar_RegisterVariable( &sxmod_lowpass );
 	Cvar_RegisterVariable( &sxmod_mod );
-
 	Cvar_RegisterVariable( &sxrvb_size );
 	Cvar_RegisterVariable( &sxrvb_feedback );
 	Cvar_RegisterVariable( &sxrvb_lp );
-
 	Cvar_RegisterVariable( &sxdly_delay );
 	Cvar_RegisterVariable( &sxdly_feedback );
 	Cvar_RegisterVariable( &sxdly_lp );
-
 	Cvar_RegisterVariable( &sxste_delay );
 
 	Cmd_AddRestrictedCommand( "dsp_profile", SX_Profiling_f, "dsp stress-test, first argument is room_type" );
@@ -269,6 +266,16 @@ static void DLY_Free( dly_t *dly )
 		Mem_Free( dly->lpdelayline );
 		dly->lpdelayline = NULL;
 	}
+
+	dly->cdelaysamplesmax = 0;
+	dly->idelayinput = 0;
+	dly->idelayoutput = 0;
+	dly->idelayoutputxf = 0;
+	dly->xfade = 0;
+	dly->delaysamples = 0;
+	dly->delayfeedback = 0;
+	dly->lp0 = dly->lp1 = dly->lp2 = 0;
+	dly->mod = dly->modcur = 0;
 }
 
 /*
@@ -288,7 +295,6 @@ void SX_Free( void )
 	Cmd_RemoveCommand( "dsp_profile" );
 }
 
-
 /*
 ===========
 DLY_Init
@@ -298,10 +304,18 @@ Initialize dly
 */
 static void DLY_Init( dly_t *cur, float delay )
 {
+	int saved_delay = cur->delaysamples;
 	DLY_Free( cur ); // free dly if it's allocated
 
-	cur->cdelaysamplesmax = ((int)(delay * idsp_dma_speed) << sxhires) + 1;
+	cur->cdelaysamplesmax = (size_t)Q_max( 2, ((int)(delay * idsp_dma_speed) << sxhires) + 2 );
 	cur->lpdelayline = (int *)Mem_Calloc( sndpool, cur->cdelaysamplesmax * sizeof( int ));
+	if( !cur->lpdelayline )
+	{
+		cur->cdelaysamplesmax = 0;
+		return;
+	}
+
+	cur->delaysamples = bound( 1, saved_delay, (int)cur->cdelaysamplesmax - 1 );
 	cur->xfade = 0;
 
 	// init modulation
@@ -312,7 +326,8 @@ static void DLY_Init( dly_t *cur, float delay )
 	cur->lp0 = cur->lp1 = cur->lp2 = 0;
 
 	cur->idelayinput = 0;
-	cur->idelayoutput = cur->cdelaysamplesmax - cur->delaysamples; // NOTE: delaysamples must be set!!!
+	cur->idelayoutput = cur->cdelaysamplesmax - (size_t)cur->delaysamples;
+	cur->idelayoutputxf = (int)cur->idelayoutput;
 }
 
 /*
@@ -356,26 +371,34 @@ static void DLY_CheckNewStereoDelayVal( void )
 
 		delay = Q_min( delay, MAX_STEREO_DELAY );
 		samples = (int)(delay * idsp_dma_speed) << sxhires;
+		if( samples <= 0 )
+		{
+			DLY_Free( dly );
+			return;
+		}
 
 		// re-init dly
 		if( !dly->lpdelayline )
 		{
 			dly->delaysamples = samples;
 			DLY_Init( dly, MAX_STEREO_DELAY );
+			if( !dly->lpdelayline )
+				return;
 		}
+
+		samples = bound( 1, samples, (int)dly->cdelaysamplesmax - 1 );
 
 		if( dly->delaysamples != samples )
 		{
+			int max_s = (int)dly->cdelaysamplesmax;
+			int target = (int)dly->idelayinput - samples;
+			while( target < 0 ) target += max_s;
+			dly->idelayoutputxf = target % max_s;
 			dly->xfade = 128;
-			dly->idelayoutputxf = dly->idelayinput - samples;
-			if( dly->idelayoutputxf < 0 )
-				dly->idelayoutputxf += dly->cdelaysamplesmax;
+			dly->delaysamples = samples;
 		}
 
 		dly->modcur = dly->mod = 0;
-
-		if( dly->delaysamples == 0 )
-			DLY_Free( dly );
 	}
 }
 
@@ -409,21 +432,23 @@ static void DLY_DoStereoDelay( portable_samplepair_t *paint, int count )
 			if( !dly->xfade && !dly->modcur && dly->mod )
 			{
 				dly->idelayoutputxf = dly->idelayoutput + ((COM_RandomLong( 0, 255 ) * dly->delaysamples ) >> 9 );
-
 				dly->xfade = 128;
 			}
 
-			dly->idelayoutputxf %= dly->cdelaysamplesmax;
+			{
+				int max_s = (int)dly->cdelaysamplesmax;
+				int xf = dly->idelayoutputxf % max_s;
+				if( xf < 0 ) xf += max_s;
+				dly->idelayoutputxf = xf;
+			}
 
 			// modify delay, if crossfading
 			if( dly->xfade )
 			{
 				int samplexf = dly->lpdelayline[dly->idelayoutputxf] * (128 - dly->xfade) >> 7;
 				delay = samplexf + ((delay * dly->xfade) >> 7);
-
 				if( ++dly->idelayoutputxf >= dly->cdelaysamplesmax )
 					dly->idelayoutputxf = 0;
-
 				if( --dly->xfade == 0 )
 					dly->idelayoutput = dly->idelayoutputxf;
 			}
@@ -464,30 +489,42 @@ static void DLY_CheckNewDelayVal( void )
 		}
 		else
 		{
+			int samples;
+
 			delay = Q_min( delay, MAX_MONO_DELAY );
-			dly->delaysamples = (int)(delay * idsp_dma_speed) << sxhires;
-
-			// init dly
-			if( !dly->lpdelayline )
-				DLY_Init( dly, MAX_MONO_DELAY );
-
-			if( dly->lpdelayline )
+			samples = (int)(delay * idsp_dma_speed) << sxhires;
+			if( samples <= 0 )
 			{
-				memset( dly->lpdelayline, 0, dly->cdelaysamplesmax * sizeof( int ) );
-				dly->lp0 = dly->lp1 = dly->lp2 = 0;
-			}
-
-			dly->idelayinput = 0;
-			dly->idelayoutput = dly->cdelaysamplesmax - dly->delaysamples;
-
-			if( !dly->delaysamples )
 				DLY_Free( dly );
+			}
+			else
+			{
+				// init dly only if not allocated (avoids harsh click on room changes)
+				if( !dly->lpdelayline )
+				{
+					dly->delaysamples = samples;
+					DLY_Init( dly, MAX_MONO_DELAY );
+				}
 
+				if( dly->lpdelayline && dly->cdelaysamplesmax > 1 )
+				{
+					samples = bound( 1, samples, (int)dly->cdelaysamplesmax - 1 );
+					dly->delaysamples = samples;
+					if( dly->idelayinput >= dly->cdelaysamplesmax )
+						dly->idelayinput = 0;
+					{
+						int max_s = (int)dly->cdelaysamplesmax;
+						int outp = (int)dly->idelayinput - samples;
+						while( outp < 0 ) outp += max_s;
+						dly->idelayoutput = (size_t)( outp % max_s );
+					}
+				}
+			}
 		}
 	}
 
 	dly->lp = sxdly_lp.value;
-	dly->delayfeedback = 255 * sxdly_feedback.value;
+	dly->delayfeedback = Q_min( 224, (int)( 255.0f * bound( 0.0f, sxdly_feedback.value, 0.88f )));
 }
 
 /*
@@ -524,19 +561,21 @@ static void DLY_DoDelay( portable_samplepair_t *paint, int count )
 
 			dly->lpdelayline[dly->idelayinput] = val;
 
-			float escale = bound( 0.0f, s_hloe_echo.value, 2.0f );
-			val = ( val * (int)( 64.0f * escale )) >> 8;
+			float escale = bound( 0.0f, s_hloe_echo.value, 1.5f );
+			val = ( val * (int)( 44.0f * escale )) >> 8;
 
 			if( escale > 0.01f )
 			{
-				// Subtle stereo spread between left/right echo taps
+				// Clean scaled stereo spread (never mix raw unscaled lp0)
 				int val_l = val;
-				int val_r = ( val * 3 + dly->lp0 ) >> 2;
+				int val_r = ( val * 3 + hloe_dly_prev_r ) >> 2;
+				hloe_dly_prev_r = val;
 				paint->left = CLIP16( paint->left + val_l );
 				paint->right = CLIP16( paint->right + val_r );
 			}
 			else
 			{
+				hloe_dly_prev_r = 0;
 				paint->left = CLIP16( paint->left + val );
 				paint->right = CLIP16( paint->right + val );
 			}
@@ -545,6 +584,7 @@ static void DLY_DoDelay( portable_samplepair_t *paint, int count )
 		{
 			dly->lpdelayline[dly->idelayinput] = 0;
 			dly->lp0 = dly->lp1 = dly->lp2 = 0;
+			hloe_dly_prev_r = 0;
 		}
 
 		DLY_MovePointer( dly );
@@ -564,27 +604,33 @@ static void RVB_SetUpDly( dly_t *dly, float delay, int kmod )
 
 	delay = Q_min( delay, MAX_REVERB_DELAY );
 	samples = (int)(delay * idsp_dma_speed) << sxhires;
+	if( samples <= 0 )
+	{
+		DLY_Free( dly );
+		return;
+	}
 
 	if( !dly->lpdelayline )
 	{
 		dly->delaysamples = samples;
 		DLY_Init( dly, MAX_REVERB_DELAY );
+		if( !dly->lpdelayline )
+			return;
 	}
 
-	dly->modcur = dly->mod = (int)(kmod * idsp_dma_speed / SOUND_11k) << sxhires;
+	samples = bound( 1, samples, (int)dly->cdelaysamplesmax - 1 );
+	dly->modcur = dly->mod = Q_max( 1, (int)(kmod * idsp_dma_speed / SOUND_11k) << sxhires );
 
 	// set up crossfade, if delay has changed
 	if( dly->delaysamples != samples )
 	{
-		dly->idelayoutputxf = dly->idelayinput - samples;
-		if( dly->idelayoutputxf < 0 )
-			dly->idelayoutputxf += dly->cdelaysamplesmax;
+		int max_s = (int)dly->cdelaysamplesmax;
+		int target = (int)dly->idelayinput - samples;
+		while( target < 0 ) target += max_s;
+		dly->idelayoutputxf = target % max_s;
 		dly->xfade = REVERB_XFADE;
+		dly->delaysamples = samples;
 	}
-
-	if( !dly->delaysamples )
-		DLY_Free( dly );
-
 }
 
 /*
@@ -615,7 +661,7 @@ static void RVB_CheckNewReverbVal( void )
 	}
 
 	dly1->lp = dly2->lp = sxrvb_lp.value;
-	dly1->delayfeedback = dly2->delayfeedback = (int)(255 * sxrvb_feedback.value);
+	dly1->delayfeedback = dly2->delayfeedback = Q_min( 224, (int)( 255.0f * bound( 0.0f, sxrvb_feedback.value, 0.88f )));
 }
 
 /*
@@ -639,28 +685,33 @@ static int RVB_DoReverbForOneDly( dly_t *dly, const int vlr, const portable_samp
 	{
 		int	val, valt;
 
-		// modulate delay rate
-		if( !dly->mod )
+		// modulate delay rate safely (signed wrap prevents negative heap reads)
+		if( !dly->xfade && dly->mod > 0 && !dly->modcur )
 		{
-			dly->idelayoutputxf = dly->idelayoutput + ((COM_RandomLong( 0, 255 ) * delay) >> 9 );
-
-			dly->idelayoutputxf %= dly->cdelaysamplesmax;
-
+			int max_s = (int)dly->cdelaysamplesmax;
+			int offset = ( COM_RandomLong( 0, 63 ) * ( delay >> 8 )) >> 4;
+			int xf = ((int)dly->idelayoutput + offset ) % max_s;
+			if( xf < 0 ) xf += max_s;
+			dly->idelayoutputxf = xf;
 			dly->xfade = REVERB_XFADE;
 		}
 
 		if( dly->xfade )
 		{
+			int max_s = (int)dly->cdelaysamplesmax;
+			if( dly->idelayoutputxf < 0 || dly->idelayoutputxf >= max_s )
+			{
+				int xf = dly->idelayoutputxf % max_s;
+				if( xf < 0 ) xf += max_s;
+				dly->idelayoutputxf = xf;
+			}
 			int samplexf = (dly->lpdelayline[dly->idelayoutputxf] * (REVERB_XFADE - dly->xfade)) / REVERB_XFADE;
 			delay = ((delay * dly->xfade) / REVERB_XFADE) + samplexf;
-
 			if( ++dly->idelayoutputxf >= dly->cdelaysamplesmax )
 				dly->idelayoutputxf = 0;
-
 			if( --dly->xfade == 0 )
 				dly->idelayoutput = dly->idelayoutputxf;
 		}
-
 
 		if( delay )
 		{
@@ -687,9 +738,7 @@ static int RVB_DoReverbForOneDly( dly_t *dly, const int vlr, const portable_samp
 	}
 
 	DLY_MovePointer( dly );
-
 	return voutm;
-
 }
 
 /*
@@ -704,10 +753,11 @@ static void RVB_DoReverb( portable_samplepair_t *paint, int count )
 	dly_t *dly1 = &reverbdly[0];
 	dly_t *dly2 = &reverbdly[1];
 
-	if( !dly1->lpdelayline )
+	if( !dly1->lpdelayline || !dly2->lpdelayline || !count )
 		return;
 
-	float escale = bound( 0.0f, s_hloe_echo.value, 2.0f );
+	float escale = bound( 0.0f, s_hloe_echo.value, 1.5f );
+
 	for( ; count; count--, paint++ )
 	{
 		int vlr = ( paint->left + paint->right ) >> 1;
@@ -716,9 +766,9 @@ static void RVB_DoReverb( portable_samplepair_t *paint, int count )
 
 		if( escale > 0.01f )
 		{
-			int out_l = ( v1 * 17 + v2 * 9 ) >> 4;
-			int out_r = ( v2 * 17 + v1 * 9 ) >> 4;
-			int mul = (int)( ( dsp_coeff_table.value == 1.0f ? 58.0f : 62.0f ) * escale );
+			int out_l = ( v1 * 11 + v2 * 5 ) >> 4;
+			int out_r = ( v2 * 11 + v1 * 5 ) >> 4;
+			int mul = (int)( ( dsp_coeff_table.value == 1.0f ? 42.0f : 44.0f ) * escale );
 			out_l = ( out_l * mul ) >> 8;
 			out_r = ( out_r * mul ) >> 8;
 			paint->left = CLIP16( paint->left + out_l );
@@ -727,6 +777,7 @@ static void RVB_DoReverb( portable_samplepair_t *paint, int count )
 		else
 		{
 			int voutm = v1 + v2;
+
 			if( dsp_coeff_table.value == 1.0f )
 				voutm /= 6; // alpha
 			else voutm = (11 * voutm) >> 6;
@@ -755,24 +806,15 @@ static void RVB_DoAMod( portable_samplepair_t *paint, int count )
 
 		if( sxmod_lowpass.value )
 		{
-			res.left  = rgsxlp[0] + rgsxlp[1] + rgsxlp[2] + rgsxlp[3] + rgsxlp[4] + res.left;
-			res.right = rgsxlp[5] + rgsxlp[6] + rgsxlp[7] + rgsxlp[8] + rgsxlp[9] + res.right;
-
-			res.left >>= 2;
-			res.right >>= 2;
-
-			rgsxlp[4] = paint->left;
-			rgsxlp[9] = paint->right;
+			res.left  = ( rgsxlp[0] + rgsxlp[1] + rgsxlp[2] + res.left ) >> 2;
+			res.right = ( rgsxlp[5] + rgsxlp[6] + rgsxlp[7] + res.right ) >> 2;
 
 			rgsxlp[0] = rgsxlp[1];
 			rgsxlp[1] = rgsxlp[2];
-			rgsxlp[2] = rgsxlp[3];
-			rgsxlp[3] = rgsxlp[4];
-			rgsxlp[4] = rgsxlp[5];
+			rgsxlp[2] = paint->left;
 			rgsxlp[5] = rgsxlp[6];
 			rgsxlp[6] = rgsxlp[7];
-			rgsxlp[7] = rgsxlp[8];
-			rgsxlp[8] = rgsxlp[9];
+			rgsxlp[7] = paint->right;
 		}
 
 		if( sxmod_mod.value )
@@ -780,13 +822,13 @@ static void RVB_DoAMod( portable_samplepair_t *paint, int count )
 			if( --sxmod1cur < 0 )
 				sxmod1cur = sxmod1;
 
-			if( !sxmod1 )
+			if( !sxmod1cur )
 				sxamodlt = COM_RandomLong( 32, 255 );
 
 			if( --sxmod2cur < 0 )
 				sxmod2cur = sxmod2;
 
-			if( !sxmod2 )
+			if( !sxmod2cur )
 				sxamodrt = COM_RandomLong( 32, 255 );
 
 			res.left = (sxamodl * res.left) >> 8;
@@ -827,7 +869,6 @@ static void SX_CheckPresets( void )
 
 		SX_ReloadRoomFX();
 		room_typeprev = -1;
-
 		ClearBits( dsp_coeff_table.flags, FCVAR_CHANGED );
 	}
 
@@ -839,11 +880,21 @@ static void SX_CheckPresets( void )
 		idsp_room = room_type.value;
 
 	// don't pass invalid presets
-	idsp_room = bound( 0, idsp_room, MAX_ROOM_TYPES );
+	idsp_room = bound( 0, idsp_room, (int)MAX_ROOM_TYPES - 1 );
 
 	if( FBitSet( hisound.flags, FCVAR_CHANGED ))
 	{
-		sxhires = hisound.value;
+		int new_hires = bound( 0, (int)hisound.value, 3 );
+		if( new_hires != sxhires )
+		{
+			sxhires = new_hires;
+			DLY_Free( &monodly );
+			DLY_Free( &reverbdly[0] );
+			DLY_Free( &reverbdly[1] );
+			DLY_Free( &stereodly );
+			SX_ReloadRoomFX();
+			room_typeprev = -1;
+		}
 		ClearBits( hisound.flags, FCVAR_CHANGED );
 	}
 
@@ -890,9 +941,13 @@ static void SX_HloeWaterFX( portable_samplepair_t *paint, int count )
 	static float cur_phase = 0.0f;
 
 	if( count <= 0 || s_hloe_water_fx.value <= 0.01f || cl.local.waterlevel < 3 )
+	{
+		lp_l = lp_r = sub_l = sub_r = 0.0f;
+		cur_phase = 0.0f;
 		return;
+	}
 
-	float depth = S_GetUnderwaterDepth();
+	float depth = bound( 0.0f, S_GetUnderwaterDepth(), 1.0f );
 	float strength = bound( 0.0f, s_hloe_water_fx.value, 2.0f );
 	float wet = bound( 0.0f, strength * 0.85f, 1.0f );
 	float alpha = 0.135f - depth * 0.075f;
@@ -927,6 +982,7 @@ static qboolean SX_HloeRayHitsSky( const vec3_t end, const vec3_t dir )
 {
 	if( !cl.worldmodel )
 		return false;
+
 	vec3_t probe;
 	VectorMA( end, 4.0f, dir, probe );
 	mleaf_t *leaf = Mod_PointInLeaf( probe, cl.worldmodel->nodes, cl.worldmodel );
@@ -939,11 +995,14 @@ static qboolean SX_HloeIsMetalTex( const char *name )
 		"duct", "vent", "grate", "metal", "steel", "iron", "pipe",
 		"alum", "shaft", "chrome", "sil", "mach", "panel", "met", NULL
 	};
+
 	if( !name || !name[0] )
 		return false;
+
 	for( int i = 0; metal_keys[i]; i++ )
 		if( Q_stristr( name, metal_keys[i] ))
 			return true;
+
 	return false;
 }
 
@@ -952,13 +1011,16 @@ void S_HLOE_UpdateSoundPhysics( void )
 	if( s_hloe_sound_physics.value <= 0.01f || !cl.worldmodel || cls.state != ca_active || cl.local.waterlevel > 2 )
 	{
 		hloe_sp_room = 0;
+		hloe_sp_pending_room = 0;
+		hloe_sp_pending_hits = 0;
 		hloe_sp_muffle = 0.0f;
 		return;
 	}
 
 	if( host.realtime < hloe_sp_next_check && hloe_sp_next_check - host.realtime < 1.0f )
 		return;
-	hloe_sp_next_check = host.realtime + 0.12f;
+
+	hloe_sp_next_check = host.realtime + 0.15f;
 
 	// 13 rays: 8 horizontal (every 45 deg to catch angled doorways), up, down, and 3 upper diagonals
 	static const vec3_t dirs[13] =
@@ -1021,69 +1083,77 @@ void S_HLOE_UpdateSoundPhysics( void )
 
 	float avg_h = horiz_sum * 0.125f;
 	float avg_space = ( avg_h * 4.0f + up_dist ) * 0.2f;
+	int new_room = 0;
+	float new_muffle = 0.0f;
+	qboolean instant_open = false;
 
 	if( sky_hits >= 2 || open_exits >= 2 || ( up_dist > 520.0f && avg_h > 340.0f ))
 	{
-		// Open exterior or wide outdoor opening: clean sound with no echo or muffling
-		hloe_sp_room = 0;
-		hloe_sp_muffle = 0.0f;
+		// Open exterior or wide outdoor opening: clean sound immediately
+		new_room = 0;
+		new_muffle = 0.0f;
+		instant_open = true;
 	}
 	else if( open_exits == 1 || sky_hits == 1 )
 	{
-		// Interior room with a doorway/window leading outside: sound escapes,
-		// so drop heavy tunnel/cave echo and leave only a subtle short chamber bounce
+		// Interior room with a doorway/window leading outside
 		if( metal_hits >= 3 && avg_space < 145.0f )
-			hloe_sp_room = 2; // metal vent opening to outside still has a light metallic ring
+			new_room = 2;
 		else if( avg_h < 280.0f && up_dist < 240.0f )
-			hloe_sp_room = 8; // short subtle room bounce (no long tail)
+			new_room = 8;
 		else
-			hloe_sp_room = 0;
-		hloe_sp_muffle = 0.0f;
+			new_room = 0;
 	}
 	else if( avg_space < 130.0f && up_dist < 115.0f )
 	{
 		if( metal_hits >= 2 )
-		{
-			// Tight metal vent / duct / grate tunnel: crisp metallic ring echo
-			hloe_sp_room = 2;
-			hloe_sp_muffle = 0.0f;
-		}
+			new_room = 2;
 		else if( close_walls >= 6 )
 		{
-			// Truly sealed tight non-metal space (closet / narrow dead-end): dry muffled sound
-			hloe_sp_room = 0;
-			hloe_sp_muffle = bound( 0.0f, ( 130.0f - avg_space ) / 100.0f * 0.45f, 0.45f );
+			new_room = 0;
+			new_muffle = bound( 0.0f, ( 130.0f - avg_space ) / 100.0f * 0.45f, 0.45f );
 		}
 		else
-		{
-			hloe_sp_room = 5;
-			hloe_sp_muffle = 0.0f;
-		}
+			new_room = 5;
 	}
 	else if( avg_space < 225.0f && up_dist < 195.0f )
 	{
-		// Small enclosed corridor / tunnel
-		hloe_sp_room = ( metal_hits >= 3 ) ? 3 : 5;
-		hloe_sp_muffle = 0.0f;
+		new_room = ( metal_hits >= 3 ) ? 3 : 5;
 	}
 	else if( avg_space < 335.0f )
 	{
-		// Medium enclosed room
-		hloe_sp_room = 17;
-		hloe_sp_muffle = 0.0f;
+		new_room = 17;
 	}
 	else if( avg_space < 460.0f )
 	{
-		// Large concrete hall
-		hloe_sp_room = 18;
-		hloe_sp_muffle = 0.0f;
+		new_room = 18;
 	}
 	else
 	{
-		// Big cavern / cavernous interior
-		hloe_sp_room = 23;
-		hloe_sp_muffle = 0.0f;
+		new_room = 23;
 	}
+
+	if( instant_open || new_room == hloe_sp_room )
+	{
+		hloe_sp_room = new_room;
+		hloe_sp_pending_room = new_room;
+		hloe_sp_pending_hits = 0;
+	}
+	else if( new_room == hloe_sp_pending_room )
+	{
+		if( ++hloe_sp_pending_hits >= 2 )
+		{
+			hloe_sp_room = new_room;
+			hloe_sp_pending_hits = 0;
+		}
+	}
+	else
+	{
+		hloe_sp_pending_room = new_room;
+		hloe_sp_pending_hits = 1;
+	}
+
+	hloe_sp_muffle = new_muffle;
 }
 
 static void SX_HloeTightSpaceMuffle( portable_samplepair_t *paint, int count )
@@ -1092,11 +1162,19 @@ static void SX_HloeTightSpaceMuffle( portable_samplepair_t *paint, int count )
 	static float smooth_m = 0.0f;
 
 	if( count <= 0 || cl.local.waterlevel > 2 )
+	{
+		smooth_m = 0.0f;
+		lp_l = lp_r = 0.0f;
 		return;
+	}
 
 	float target = ( s_hloe_sound_physics.value > 0.01f ) ? hloe_sp_muffle : 0.0f;
 	if( target <= 0.001f && smooth_m <= 0.002f )
+	{
+		smooth_m = 0.0f;
+		lp_l = lp_r = 0.0f;
 		return;
+	}
 
 	float rate = (float)( snd.format.speed > 0 ? snd.format.speed : SOUND_DMA_SPEED );
 	float step = 1.0f / ( rate * 0.08f );
@@ -1106,11 +1184,14 @@ static void SX_HloeTightSpaceMuffle( portable_samplepair_t *paint, int count )
 		smooth_m += ( target - smooth_m ) * step;
 		if( smooth_m <= 0.001f )
 			continue;
+
 		float l = (float)paint[i].left;
 		float r = (float)paint[i].right;
 		float alpha = bound( 0.14f, 0.42f - smooth_m * 0.45f, 0.42f );
+
 		lp_l += alpha * ( l - lp_l );
 		lp_r += alpha * ( r - lp_r );
+
 		paint[i].left = CLIP16( (int)( l * ( 1.0f - smooth_m ) + lp_l * smooth_m ));
 		paint[i].right = CLIP16( (int)( r * ( 1.0f - smooth_m ) + lp_r * smooth_m ));
 	}
@@ -1146,8 +1227,13 @@ void SX_ClearState( void )
 {
 	Cvar_DirectSet( &room_type, "0" );
 	hloe_sp_room = 0;
+	hloe_sp_pending_room = 0;
+	hloe_sp_pending_hits = 0;
 	hloe_sp_muffle = 0.0f;
 	hloe_sp_next_check = 0.0f;
+	hloe_dly_prev_r = 0;
+	room_typeprev = -1;
+	memset( rgsxlp, 0, sizeof( rgsxlp ));
 	SX_ReloadRoomFX();
 }
 
