@@ -37,7 +37,7 @@ Limitations:
 
 #define MAX_SHADERLEN 32768
 // increase this when adding more attributes
-#define MAX_PROGS 32
+#define MAX_PROGS 64
 // must be LESS GL2_MAX_VERTS
 #define MAX_BEGINEND_VERTS 8192
 
@@ -56,6 +56,7 @@ enum gl2wrap_flag_e
 	GL2_FLAG_ALPHA_TEST = GL2_ATTR_MAX, // 16
 	GL2_FLAG_FOG,                       // 32
 	GL2_FLAG_NORMAL,                    // 64
+	GL2_FLAG_HLOE_FX,                   // 128
 	GL2_FLAG_MAX
 };
 
@@ -172,6 +173,7 @@ static const char *gl2wrap_flag_name[GL2_FLAG_MAX] =
 	"FEAT_ALPHA_TEST",
 	"FEAT_FOG",
 	"ATTR_NORMAL",
+	"FEAT_HLOE_FX",
 };
 
 static const char *gl2wrap_attr_name[GL2_ATTR_MAX] =
@@ -438,9 +440,26 @@ static gl2wrap_prog_t *GL2_GetProg( const GLuint flags )
 }
 
 static void GL2_UpdateMVP( gl2wrap_prog_t *prog );
-static gl2wrap_prog_t *GL2_SetProg( const GLuint flags )
+static qboolean GL2_NeedsHloeFX( void )
+{
+	return ( gl2wrap.flashlight[0] > 0.5f )
+		|| ( gl2wrap.bloom[0] > 0.5f )
+		|| ( gl2wrap.hloe_extra[0] > 0.01f )
+		|| ( gl2wrap.hloe_extra[2] > 0.01f )
+		|| ( gl2wrap.hloe_extra[3] > 0.25f )
+		|| ( gl2wrap.hloe_mat[0] > 0.01f )
+		|| ( gl2wrap.hloe_mat[1] > 0.01f )
+		|| ( gl2wrap.water_fx[0] > 0.01f )
+		|| ( gl2wrap.postfx[2] < 0.999f || gl2wrap.postfx[2] > 1.001f )
+		|| ( gl2wrap.postfx[3] < 0.999f || gl2wrap.postfx[3] > 1.001f );
+}
+
+static gl2wrap_prog_t *GL2_SetProg( GLuint flags )
 {
 	gl2wrap_prog_t *prog = NULL;
+
+	if( flags && GL2_NeedsHloeFX( ))
+		SetBits( flags, BIT( GL2_FLAG_HLOE_FX ));
 
 	if( flags && ( prog = GL2_GetProg( flags )))
 	{
@@ -1392,10 +1411,11 @@ static void GL2_Mul4x4( const GLfloat *in0, const GLfloat *in1, GLfloat *out )
 
 static void GL2_UpdateMVP( gl2wrap_prog_t *prog )
 {
-	// use bitset to determine if need update matrix for this prog
-	if( FBitSet( gl2wrap_matrix.update, BIT64( prog->flags )))
+	// use bitset indexed by program slot (0..63)
+	int prog_idx = (int)( prog - gl2wrap.progs );
+	if( prog_idx >= 0 && prog_idx < 64 && FBitSet( gl2wrap_matrix.update, BIT64( prog_idx )))
 	{
-		ClearBits( gl2wrap_matrix.update, BIT64( prog->flags ));
+		ClearBits( gl2wrap_matrix.update, BIT64( prog_idx ));
 		GL2_Mul4x4( gl2wrap_matrix.mv, gl2wrap_matrix.pr, gl2wrap_matrix.mvp );
 		pglUniformMatrix4fvARB( prog->uMVP, 1, false, (void *)gl2wrap_matrix.mvp );
 		if( prog->uMV >= 0 )
