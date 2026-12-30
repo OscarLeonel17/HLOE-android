@@ -520,7 +520,8 @@ void R_UnloadSkybox( void );
 void R_ResetRipples( void );
 void R_AnimateRipples( void );
 qboolean R_UploadRipples( texture_t *image );
-//#include "vid_common.h"
+//
+#include "vid_common.h"
 
 //
 // renderer exports
@@ -844,6 +845,7 @@ extern convar_t r_hloe_bloom_enable;
 extern convar_t r_hloe_bloom_low;
 extern convar_t r_hloe_blur_enable;
 extern convar_t r_hloe_tonemap_enable;
+extern convar_t r_hloe_color_enable;
 extern convar_t r_hloe_water_enable;
 extern convar_t r_hloe_bloom;
 extern convar_t r_hloe_bloom_threshold;

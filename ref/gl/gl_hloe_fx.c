@@ -17,6 +17,7 @@ CVAR_DEFINE_AUTO( r_hloe_bloom_enable, "1", FCVAR_GLCONFIG, "quick toggle for bl
 CVAR_DEFINE_AUTO( r_hloe_bloom_low, "0", FCVAR_GLCONFIG, "use 1/16 resolution bloom instead of 1/8 to save FPS" );
 CVAR_DEFINE_AUTO( r_hloe_blur_enable, "1", FCVAR_GLCONFIG, "quick toggle for camera/explosion/aim blur (turn off to boost FPS)" );
 CVAR_DEFINE_AUTO( r_hloe_tonemap_enable, "1", FCVAR_GLCONFIG, "quick toggle for GTA-style dark contrast curve" );
+CVAR_DEFINE_AUTO( r_hloe_color_enable, "1", FCVAR_GLCONFIG, "quick toggle for contrast & saturation post-process" );
 CVAR_DEFINE_AUTO( r_hloe_water_enable, "1", FCVAR_GLCONFIG, "quick toggle for underwater waves, darkening & caustics" );
 CVAR_DEFINE_AUTO( r_hloe_blur, "1.0", FCVAR_GLCONFIG, "subtle rotational motion blur strength when r_hloe_fx is 1" );
 CVAR_DEFINE_AUTO( r_hloe_contrast, "1.08", FCVAR_GLCONFIG, "subtle contrast boost when r_hloe_fx is 1" );
@@ -50,6 +51,7 @@ void GL_HLOE_InitCvars( void )
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_bloom_low );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_blur_enable );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_tonemap_enable );
+	gEngfuncs.Cvar_RegisterVariable( &r_hloe_color_enable );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_water_enable );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_blur );
 	gEngfuncs.Cvar_RegisterVariable( &r_hloe_contrast );
@@ -76,7 +78,7 @@ qboolean GL_HLOE_PostProcessActive( void )
 	if( r_potato.value || !r_hloe_fx.value )
 		return false;
 
-	if( fabs( r_hloe_contrast.value - 1.0f ) > 0.001f || fabs( r_hloe_saturation.value - 1.0f ) > 0.001f )
+	if( r_hloe_color_enable.value && ( fabs( r_hloe_contrast.value - 1.0f ) > 0.001f || fabs( r_hloe_saturation.value - 1.0f ) > 0.001f ))
 		return true;
 
 	if( cl_hloe_screen_blur.value > 0.01f )
@@ -112,6 +114,7 @@ qboolean GL_HLOE_ReflActive( void )
 {
 	if( r_potato.value || !r_hloe_fx.value )
 		return false;
+
 	return r_hloe_reflections.value > 0.01f;
 }
 
@@ -119,6 +122,7 @@ qboolean GL_HLOE_WaterReflectActive( void )
 {
 	if( r_potato.value || !r_hloe_fx.value )
 		return false;
+
 	return r_hloe_water_reflect.value > 0.01f;
 }
 
@@ -257,6 +261,7 @@ float GL_HLOE_DlightScale( void )
 {
 	if( r_potato.value || !r_hloe_fx.value )
 		return 1.0f;
+
 	return bound( 0.5f, r_hloe_dlight_boost.value, 2.5f );
 }
 
@@ -416,7 +421,6 @@ static void GL_HLOE_UpdateExplosionAndAimBlur( void )
 	}
 
 	qboolean want_aim = false;
-
 	if( !r_potato.value && r_hloe_fx.value && r_hloe_blur_enable.value && r_hloe_aim_blur.value > 0.01f && !ENGINE_GET_PARM( PARM_THIRDPERSON ) && ENGINE_GET_PARM( PARM_LOCAL_HEALTH ) > 0 )
 	{
 		if( RI.rvp.fov_x > 1.0f && RI.rvp.fov_x < 75.0f )
@@ -457,7 +461,6 @@ static void GL_HLOE_UpdateUnderwater( void )
 	int wl = RI.cached_waterlevel;
 	if( wl < 3 )
 		wl = ENGINE_GET_PARM( PARM_WATER_LEVEL );
-
 	if( wl < 3 )
 	{
 		tr.hloe_water_active = false;
@@ -469,7 +472,6 @@ static void GL_HLOE_UpdateUnderwater( void )
 
 	float depth_units = 48.0f;
 	cl_entity_t *water_ent = gEngfuncs.CL_GetWaterEntity( RI.rvp.vieworigin );
-
 	if( water_ent && water_ent->model )
 	{
 		float top_z = water_ent->curstate.origin[2] + water_ent->model->maxs[2];
@@ -514,6 +516,7 @@ static void GL_HLOE_UpdateUnderwater( void )
 	}
 	if( !is_slime && RI.fogEnabled && RI.fogColor[1] > RI.fogColor[0] * 1.15f && RI.fogColor[1] > RI.fogColor[2] * 1.10f )
 		is_slime = true;
+
 	tr.hloe_water_active = true;
 	tr.hloe_water_is_slime = is_slime;
 	tr.hloe_water_depth = bound( 0.0f, depth_units / 360.0f, 1.0f );
@@ -545,7 +548,6 @@ void GL_HLOE_BeginScene( void )
 {
 	qboolean use_flashlight = false;
 	qboolean use_hl1_flashlight = false;
-
 	hloe_suppressed_count = 0;
 
 	if( FBitSet( RI.rvp.flags, RF_DRAW_WORLD ) && !FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ))
@@ -600,6 +602,7 @@ void GL_HLOE_BeginScene( void )
 					break;
 				}
 			}
+
 			if( !use_hl1_flashlight && local_player && FBitSet( local_player->curstate.effects, EF_DIMLIGHT ) && !FBitSet( local_player->curstate.effects, EF_BRIGHTLIGHT ))
 				use_hl1_flashlight = true;
 		}
@@ -621,5 +624,6 @@ void GL_HLOE_EndScene( void )
 
 	for( int i = 0; i < hloe_suppressed_count; i++ )
 		hloe_suppressed_dls[i]->radius = hloe_saved_dl_radii[i];
+
 	hloe_suppressed_count = 0;
 }

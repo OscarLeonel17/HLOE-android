@@ -2689,7 +2689,7 @@ static void R_StudioDrawPointsShadow( void )
 		memset( hloe_scache, 0, sizeof( hloe_scache ));
 		hloe_scache_world = WORLDMODEL;
 	}
-	int sc_slot = ( RI.currententity->index >= 0 ) ? ( RI.currententity->index & 63 ) : 0;
+	int sc_slot = ( RI.currententity->curstate.renderfx == kRenderFxHloeShadowOnly ) ? 63 : ( ( RI.currententity->index >= 0 ) ? ( RI.currententity->index % 63 ) : 0 );
 	float floor_z = g_studio.lightspot[2];
 	qboolean have_floor = false;
 	if( hloe_scache[sc_slot].ent == RI.currententity && ( hloe_scache[sc_slot].frame == tr.realframecount ||
@@ -2724,8 +2724,34 @@ static void R_StudioDrawPointsShadow( void )
 		hloe_scache[sc_slot].have_floor = have_floor;
 		hloe_scache[sc_slot].frame = tr.realframecount;
 	}
-	if( !have_floor )
+	if( !have_floor || ( RI.currententity->origin[2] - floor_z ) > 96.0f )
 		return;
+
+	// FIX 1P SHADOW: cuando renderfx==25 se salto R_StudioDrawPoints(), asi que g_studio.verts
+	// tenia basura del modelo anterior (el arma/viewmodel) estirada en toda la pantalla!
+	if( hloe_shadow_only || RI.currententity->curstate.renderfx == kRenderFxHloeShadowOnly )
+	{
+		const int numverts = m_pSubModel->numverts;
+		if( numverts <= 0 || numverts > MAXSTUDIOVERTS )
+			return;
+		byte *pvertbone = ((byte *)m_pStudioHeader + m_pSubModel->vertinfoindex);
+		vec3_t *pstudioverts = (vec3_t *)((byte *)m_pStudioHeader + m_pSubModel->vertindex);
+		if( FBitSet( m_pStudioHeader->flags, STUDIO_HAS_BONEWEIGHTS ) && m_pSubModel->blendvertinfoindex != 0 )
+		{
+			mstudioboneweight_t *pvertweight = (mstudioboneweight_t *)((byte *)m_pStudioHeader + m_pSubModel->blendvertinfoindex);
+			matrix3x4 skinMat;
+			for( int v = 0; v < numverts; v++ )
+			{
+				R_StudioComputeSkinMatrix( &pvertweight[v], skinMat );
+				Matrix3x4_VectorTransform( skinMat, pstudioverts[v], g_studio.verts[v] );
+			}
+		}
+		else
+		{
+			for( int v = 0; v < numverts; v++ )
+				Matrix3x4_VectorTransform( g_studio.bonestransform[pvertbone[v]], pstudioverts[v], g_studio.verts[v] );
+		}
+	}
 
 	if( glState.stencilEnabled )
 		pglEnable( GL_STENCIL_TEST );

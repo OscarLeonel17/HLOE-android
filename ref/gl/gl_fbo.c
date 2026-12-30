@@ -12,6 +12,7 @@ but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 GNU General Public License for more details.
 */
+
 #include "gl_local.h"
 
 #if !XASH_GLES || !XASH_GL_STATIC
@@ -139,6 +140,7 @@ static int GL_SceneTargetSamples( void )
 
 	GLint max_samples = 0;
 	pglGetIntegerv( GL_MAX_SAMPLES, &max_samples );
+
 	return Q_min( glConfig.max_multisamples, max_samples );
 }
 
@@ -235,7 +237,6 @@ void GL_CheckRenderTargets( void )
 	}
 
 	GL_FreeRenderTargets();
-
 	if( tr.targets.failed )
 		return;
 
@@ -246,7 +247,6 @@ void GL_CheckRenderTargets( void )
 	}
 
 	rt_flags_t scene_flags = RT_COLOR_TEXTURE;
-
 	if( !samples )
 		SetBits( scene_flags, RT_DEPTH );
 
@@ -262,7 +262,6 @@ void GL_CheckRenderTargets( void )
 	if( bloom_wanted )
 	{
 		// Default 1/8 bloom, optional 1/16 via r_hloe_bloom_low for extra FPS
-
 		if( !GL_CreateRenderTarget( &tr.targets.bloom0, "*fbo_bloom0", bloom_width, bloom_height, 0, RT_COLOR_TEXTURE )
 			|| !GL_CreateRenderTarget( &tr.targets.bloom1, "*fbo_bloom1", bloom_width, bloom_height, 0, RT_COLOR_TEXTURE ))
 		{
@@ -277,7 +276,6 @@ void GL_CheckRenderTargets( void )
 		// Quarter-res copy keeps HL:S water & glossy floor reflections fast on mobile GPUs
 		int refl_width = Q_max( 1, scene_width / 4 );
 		int refl_height = Q_max( 1, scene_height / 4 );
-
 		if( !GL_CreateRenderTarget( &tr.targets.refl, "*fbo_refl", refl_width, refl_height, 0, RT_COLOR_TEXTURE ))
 		{
 			GL_FreeRenderTarget( &tr.targets.refl );
@@ -286,7 +284,6 @@ void GL_CheckRenderTargets( void )
 	}
 
 	gEngfuncs.Con_Reportf( "%s: scene %dx%d (%dx MSAA), screen %dx%d\n", __func__, scene_width, scene_height, samples, width, height );
-
 	pglBindFramebuffer( GL_FRAMEBUFFER, tr.targets.screen.fbo );
 }
 
@@ -304,7 +301,6 @@ static void GL_DrawTargetQuad( const gl_rendertarget_t *rt, int x, int y, int wi
 	Matrix4x4_CreateOrtho( m, 0, width, height, 0, -99999, 99999 );
 	pglMatrixMode( GL_PROJECTION );
 	GL_LoadMatrix( m );
-
 	Matrix4x4_LoadIdentity( m );
 	pglMatrixMode( GL_MODELVIEW );
 	GL_LoadMatrix( m );
@@ -423,6 +419,7 @@ then binds the screen target for 2D drawing
 void GL_BindScreenTarget( void )
 {
 	const gl_rendertarget_t *screen = &tr.targets.screen;
+
 	hloe_refl_captured = false;
 
 	if( !GL_RenderTargetsActive( ))
@@ -472,13 +469,15 @@ void GL_BindScreenTarget( void )
 
 			GL2_SetFlashlightMode( 0, 0.0f );
 			GL2_SetBloomPass( 0, 0.0f, 0.0f, 0.0f );
-			GL2_SetPostFX( tr.hloe_blur_x, tr.hloe_blur_y, r_hloe_contrast.value, r_hloe_saturation.value );
+			float c_val = ( !r_potato.value && r_hloe_fx.value && r_hloe_color_enable.value ) ? r_hloe_contrast.value : 1.0f;
+			float s_val = ( !r_potato.value && r_hloe_fx.value && r_hloe_color_enable.value ) ? r_hloe_saturation.value : 1.0f;
+			GL2_SetPostFX( tr.hloe_blur_x, tr.hloe_blur_y, c_val, s_val );
 			GL2_SetHloeExtra( 0.0f, 0.0f, tonemap, 1.0f + radial );
 			GL2_SetWaterFX( water_int, tr.hloe_water_depth, (float)gp_cl->time, tr.hloe_water_lookup );
 			GL2_SetHloeMat( vig, fish, is_slime, 0.0f );
+
 			pglBindFramebuffer( GL_FRAMEBUFFER, screen->fbo );
 			GL_DrawTargetQuad( &tr.targets.scene, 0, 0, screen->width, screen->height, filter, false );
-
 			GL2_SetHloeMat( 0.0f, 0.0f, 0.0f, 0.0f );
 			GL2_SetWaterFX( 0.0f, 0.0f, 0.0f, 0.0f );
 			GL2_SetHloeExtra( 0.0f, 0.0f, 0.0f, 0.0f );
@@ -509,7 +508,9 @@ void GL_BindScreenTarget( void )
 			float vm_bloom = bloom ? bound( 0.0f, r_hloe_bloom.value, 3.0f ) : 0.0f;
 			float vm_thresh = bloom ? bound( 0.1f, r_hloe_bloom_threshold.value, 0.98f ) : 0.98f;
 			pglBindFramebuffer( GL_FRAMEBUFFER, screen->fbo );
-			GL2_SetPostFX( 0.0f, 0.0f, r_hloe_contrast.value, r_hloe_saturation.value );
+			float vm_c = ( !r_potato.value && r_hloe_fx.value && r_hloe_color_enable.value ) ? r_hloe_contrast.value : 1.0f;
+			float vm_s = ( !r_potato.value && r_hloe_fx.value && r_hloe_color_enable.value ) ? r_hloe_saturation.value : 1.0f;
+			GL2_SetPostFX( 0.0f, 0.0f, vm_c, vm_s );
 			GL2_SetHloeExtra( vm_bloom, vm_thresh, vm_tonemap, 0.35f );
 			tr.hloe_flashlight_active = tr.hloe_late_flashlight;
 			R_DrawLateViewModelPass( screen->width, screen->height );
