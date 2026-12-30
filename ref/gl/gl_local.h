@@ -520,8 +520,7 @@ void R_UnloadSkybox( void );
 void R_ResetRipples( void );
 void R_AnimateRipples( void );
 qboolean R_UploadRipples( texture_t *image );
-//
-#include "vid_common.h"
+//#include "vid_common.h"
 
 //
 // renderer exports
