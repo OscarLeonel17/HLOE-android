@@ -38,6 +38,7 @@ private:
 	CMenuCheckBox bloomLow;
 	CMenuCheckBox blurEnable;
 	CMenuCheckBox tonemapEnable;
+	CMenuCheckBox colorEnable;
 	CMenuCheckBox waterEnable;
 	CMenuCheckBox reflections;
 	CMenuCheckBox waterReflect;
@@ -75,6 +76,7 @@ void CMenuHloeFx::GetConfig( void )
 	bloomLow.LinkCvar( "r_hloe_bloom_low" );
 	blurEnable.LinkCvar( "r_hloe_blur_enable" );
 	tonemapEnable.LinkCvar( "r_hloe_tonemap_enable" );
+	colorEnable.LinkCvar( "r_hloe_color_enable" );
 	waterEnable.LinkCvar( "r_hloe_water_enable" );
 	reflections.LinkCvar( "r_hloe_reflections" );
 	waterReflect.LinkCvar( "r_hloe_water_reflect" );
@@ -146,6 +148,7 @@ void CMenuHloeFx::ResetDefaults( void )
 	EngFuncs::CvarSetValue( "r_hloe_bloom_low", 0.0f );
 	EngFuncs::CvarSetValue( "r_hloe_blur_enable", 1.0f );
 	EngFuncs::CvarSetValue( "r_hloe_tonemap_enable", 1.0f );
+	EngFuncs::CvarSetValue( "r_hloe_color_enable", 1.0f );
 	EngFuncs::CvarSetValue( "r_hloe_water_enable", 1.0f );
 	EngFuncs::CvarSetValue( "r_hloe_reflections", 1.0f );
 	EngFuncs::CvarSetValue( "r_hloe_water_reflect", 1.0f );
@@ -191,6 +194,7 @@ void CMenuHloeFx::SaveAndPopMenu( void )
 	bloomLow.WriteCvar();
 	blurEnable.WriteCvar();
 	tonemapEnable.WriteCvar();
+	colorEnable.WriteCvar();
 	waterEnable.WriteCvar();
 	reflections.WriteCvar();
 	waterReflect.WriteCvar();
@@ -335,6 +339,11 @@ void CMenuHloeFx::_Init( void )
 	fisheye.SetSize( 24, 24 );
 	fisheye.SetCoord( 805, 308 );
 
+	colorEnable.szName = "Color (C/S)";
+	colorEnable.onChanged = CMenuEditable::WriteCvarCb;
+	colorEnable.SetSize( 24, 24 );
+	colorEnable.SetCoord( 805, 334 );
+
 	// Right bottom: 5 sliders aligned row-for-row with left column (clear gap below checkboxes)
 	muzzleLight.szName = "Luz al disparar";
 	muzzleLight.Setup( 0.0f, 4.0f, 0.1f );
@@ -383,6 +392,7 @@ void CMenuHloeFx::_Init( void )
 	AddItem( bloomLow );
 	AddItem( blurEnable );
 	AddItem( tonemapEnable );
+	AddItem( colorEnable );
 	AddItem( waterEnable );
 	AddItem( reflections );
 	AddItem( waterReflect );
