@@ -1008,23 +1008,23 @@ static void R_BeamDraw( BEAM *pbeam, float frametime )
 
 	if( r_dynamic->value && pbeam->type != TE_BEAMTORUS && pbeam->type != TE_BEAMRING && pbeam->type != TE_BEAMCYLINDER && pbeam->type != TE_BEAMFOLLOW )
 	{
-		qboolean is_egon = ( pbeam->b > 0.65f && pbeam->g > 0.25f && pbeam->b > pbeam->r + 0.12f );
+		qboolean is_egon = ( pbeam->b > 0.50f && pbeam->b > pbeam->r + 0.15f ) || ( Q_stristr( model->name, "xbeam" ) && !( pbeam->r > pbeam->b + 0.15f ));
 		qboolean is_gauss = !is_egon && (( pbeam->r > 0.68f && pbeam->g > 0.20f && pbeam->r > pbeam->b + 0.22f ) || ( Q_stristr( model->name, "smoke" ) && pbeam->r > 0.60f && pbeam->g > 0.45f ));
 		if( is_egon || is_gauss )
 		{
 			vec3_t pos_pair[2];
 			int keys[2];
-			byte cr = is_egon ? 70 : 255;
-			byte cg = is_egon ? 205 : 155;
+			byte cr = is_egon ? 60 : 255;
+			byte cg = is_egon ? 175 : 155;
 			byte cb = is_egon ? 255 : 45;
-			float life = is_egon ? 0.08f : 0.16f;
+			float life = is_egon ? 0.12f : 0.16f;
 			VectorCopy( pbeam->source, pos_pair[0] );
 			VectorCopy( pbeam->target, pos_pair[1] );
 			keys[0] = is_egon ? 0x484C0101 : 0x484C0103;
 			keys[1] = is_egon ? 0x484C0102 : 0x484C0104;
 			for( int side = 0; side < 2; side++ )
 			{
-				float rad = side ? ( is_egon ? 230.0f : 260.0f ) : ( is_egon ? 210.0f : 240.0f );
+				float rad = side ? ( is_egon ? 270.0f : 260.0f ) : ( is_egon ? 240.0f : 240.0f );
 				int slot = -1;
 				int oldest = MAX_DLIGHTS - 1;
 				for( int d = 0; d < MAX_DLIGHTS; d++ )

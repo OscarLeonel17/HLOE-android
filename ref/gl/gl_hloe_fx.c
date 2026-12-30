@@ -149,14 +149,31 @@ qboolean GL_HLOE_IsToxicWater( const char *name )
 		"slime", "toxic", "acid", "radio", "rad", "nuke", "goo", "bio", "chem",
 		"waste", "sewer", "green", "sludge", "ooze", NULL
 	};
+	static model_t *tcache_world = NULL;
+	static struct { char name[32]; byte val; byte used; } tcache[16];
 	if( !name || !name[0] )
 		return false;
+	if( tcache_world != WORLDMODEL )
+	{
+		memset( tcache, 0, sizeof( tcache ));
+		tcache_world = WORLDMODEL;
+	}
+	uint h = ((uint)(unsigned char)name[0] * 31u + (uint)(unsigned char)name[1] * 17u) & 15u;
+	if( tcache[h].used && !Q_strncmp( tcache[h].name, name, 31 ))
+		return (qboolean)tcache[h].val;
+	qboolean res = false;
 	for( int i = 0; toxic[i]; i++ )
 	{
 		if( Q_stristr( name, toxic[i] ))
-			return true;
+		{
+			res = true;
+			break;
+		}
 	}
-	return false;
+	Q_strncpy( tcache[h].name, name, sizeof( tcache[h].name ));
+	tcache[h].val = (byte)res;
+	tcache[h].used = 1;
+	return res;
 }
 
 // Returns: 0 = matte (dirt/sand/grass/rock/wood/concrete), 1 = tile/floor, 2 = metal, 3 = glass/window
@@ -194,23 +211,46 @@ int GL_HLOE_ClassifyTexture( const char *name )
 		"lab3_flr", "lab4_flr", "c1a0_flr", "c1a0_labflr", "fifties_flr",
 		"fifties_f0", "fifties_f1", "fifties_f2", "fifties_f3", "fifties_f4", NULL
 	};
+	static model_t *ccache_world = NULL;
+	static struct { char name[32]; signed char val; byte used; } ccache[64];
 	if( !name || !name[0] )
 		return 0;
 	if( name[0] == '{' || name[0] == '!' || name[0] == '*' || name[0] == '~' || name[0] == '+' )
 		return 0;
+	if( ccache_world != WORLDMODEL )
+	{
+		memset( ccache, 0, sizeof( ccache ));
+		ccache_world = WORLDMODEL;
+	}
+	uint h = 0;
+	for( int i = 0; name[i] && i < 16; i++ )
+		h = h * 31u + (uint)(unsigned char)name[i];
+	h &= 63u;
+	if( ccache[h].used && !Q_strncmp( ccache[h].name, name, 31 ))
+		return (int)ccache[h].val;
+	int res = 0;
 	for( int i = 0; glass[i]; i++ )
-		if( Q_stristr( name, glass[i] ))
-			return 3;
-	for( int i = 0; deny[i]; i++ )
-		if( Q_stristr( name, deny[i] ))
-			return 0;
-	for( int i = 0; metal[i]; i++ )
-		if( Q_stristr( name, metal[i] ))
-			return 2;
-	for( int i = 0; tile[i]; i++ )
-		if( Q_stristr( name, tile[i] ))
-			return 1;
-	return 0;
+		if( Q_stristr( name, glass[i] )) { res = 3; break; }
+	if( !res )
+	{
+		qboolean denied = false;
+		for( int i = 0; deny[i]; i++ )
+			if( Q_stristr( name, deny[i] )) { denied = true; break; }
+		if( !denied )
+		{
+			for( int i = 0; metal[i]; i++ )
+				if( Q_stristr( name, metal[i] )) { res = 2; break; }
+			if( !res )
+			{
+				for( int i = 0; tile[i]; i++ )
+					if( Q_stristr( name, tile[i] )) { res = 1; break; }
+			}
+		}
+	}
+	Q_strncpy( ccache[h].name, name, sizeof( ccache[h].name ));
+	ccache[h].val = (signed char)res;
+	ccache[h].used = 1;
+	return res;
 }
 
 float GL_HLOE_DlightScale( void )

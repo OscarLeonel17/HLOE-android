@@ -21,6 +21,52 @@ GNU General Public License for more details.
 
 #define GLARE_FALLOFF	19000.0f
 
+static int hloe_glow_tex = 0;
+
+static qboolean R_HLOE_IsFireHaloSprite( const char *name )
+{
+	if( !name || !name[0] )
+		return false;
+	return ( Q_stristr( name, "flame" ) || Q_stristr( name, "fire" ) ||
+		Q_stristr( name, "explo" ) || Q_stristr( name, "xplo" ) ||
+		Q_stristr( name, "burn" ) || Q_stristr( name, "torch" )) ? true : false;
+}
+
+static int R_HLOE_GetGlowTex( void )
+{
+	if( hloe_glow_tex > 0 )
+	{
+		gl_texture_t *gt = R_GetTexture( (uint)hloe_glow_tex );
+		if( gt && gt->texnum )
+			return hloe_glow_tex;
+	}
+	int found = GL_FindTexture( "*hloe_fire_halo" );
+	if( found > 0 )
+	{
+		hloe_glow_tex = found;
+		return hloe_glow_tex;
+	}
+	byte pixels[32 * 32 * 4];
+	for( int y = 0; y < 32; y++ )
+	{
+		for( int x = 0; x < 32; x++ )
+		{
+			float fx = ((float)x + 0.5f) / 16.0f - 1.0f;
+			float fy = ((float)y + 0.5f) / 16.0f - 1.0f;
+			float d = sqrtf( fx * fx + fy * fy );
+			float a = bound( 0.0f, 1.0f - d, 1.0f );
+			a = a * a * ( 0.45f + 0.55f * a );
+			int idx = ( y * 32 + x ) * 4;
+			pixels[idx + 0] = 255;
+			pixels[idx + 1] = 255;
+			pixels[idx + 2] = 255;
+			pixels[idx + 3] = (byte)( a * 255.0f );
+		}
+	}
+	hloe_glow_tex = GL_CreateTexture( "*hloe_fire_halo", 32, 32, pixels, TF_NOMIPMAP | TF_CLAMP | TF_HAS_ALPHA );
+	return hloe_glow_tex;
+}
+
 /*
 ================
 R_GetSpriteFrameInterpolant
@@ -559,6 +605,45 @@ void R_DrawSpriteModel( cl_entity_t *e )
 		pglAlphaFunc( GL_GREATER, DEFAULT_ALPHATEST );
 		pglDepthFunc( GL_LEQUAL );
 		pglDisable( GL_BLEND );
+	}
+
+	if( !r_potato.value && r_hloe_fx.value && e->curstate.rendermode != kRenderNormal && R_HLOE_IsFireHaloSprite( model->name ))
+	{
+		int gtex = R_HLOE_GetGlowTex();
+		if( gtex > 0 )
+		{
+			float gw = ( frame->right - frame->left ) * scale;
+			float gh = ( frame->up - frame->down ) * scale;
+			float grad = Q_max( fabsf( gw ), fabsf( gh )) * 1.15f;
+			if( grad > 2.0f )
+			{
+				vec3_t gpoint;
+				pglDisable( GL_ALPHA_TEST );
+				pglEnable( GL_BLEND );
+				pglBlendFunc( GL_SRC_ALPHA, GL_ONE );
+				pglDepthMask( GL_FALSE );
+				pglColor4f( color[0], color[1] * 0.62f, color[2] * 0.24f, bound( 0.0f, tr.blend * 0.42f, 0.55f ));
+				GL_Bind( XASH_TEXTURE0, gtex );
+				pglBegin( GL_QUADS );
+					pglTexCoord2f( 0.0f, 1.0f );
+					VectorMA( origin, -grad, RI.vup, gpoint );
+					VectorMA( gpoint, -grad, RI.vright, gpoint );
+					pglVertex3fv( gpoint );
+					pglTexCoord2f( 0.0f, 0.0f );
+					VectorMA( origin, grad, RI.vup, gpoint );
+					VectorMA( gpoint, -grad, RI.vright, gpoint );
+					pglVertex3fv( gpoint );
+					pglTexCoord2f( 1.0f, 0.0f );
+					VectorMA( origin, grad, RI.vup, gpoint );
+					VectorMA( gpoint, grad, RI.vright, gpoint );
+					pglVertex3fv( gpoint );
+					pglTexCoord2f( 1.0f, 1.0f );
+					VectorMA( origin, -grad, RI.vup, gpoint );
+					VectorMA( gpoint, grad, RI.vright, gpoint );
+					pglVertex3fv( gpoint );
+				pglEnd();
+			}
+		}
 	}
 
 	if( psprite->facecull == SPR_CULL_NONE )

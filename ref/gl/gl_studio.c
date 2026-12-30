@@ -2672,28 +2672,56 @@ static void R_StudioDrawPointsShadow( void )
 	if( RI.currententity == tr.viewent )
 		return;
 
-	if( RI.currentmodel && Q_stristr( RI.currentmodel->name, "player_legs" ))
-		return;
-
 	if( RI.currentmodel && ( RI.currentmodel->maxs[2] - RI.currentmodel->mins[2] ) < 16.0f )
 		return;
 
-	vec3_t trace_src, trace_dst;
+	static struct {
+		cl_entity_t *ent;
+		vec3_t origin;
+		float floor_z;
+		qboolean have_floor;
+		int frame;
+	} hloe_scache[64];
+	static model_t *hloe_scache_world = NULL;
+	if( hloe_scache_world != WORLDMODEL )
+	{
+		memset( hloe_scache, 0, sizeof( hloe_scache ));
+		hloe_scache_world = WORLDMODEL;
+	}
+	int sc_slot = ( RI.currententity->index >= 0 ) ? ( RI.currententity->index & 63 ) : 0;
 	float floor_z = g_studio.lightspot[2];
 	qboolean have_floor = false;
-	VectorCopy( RI.currententity->origin, trace_src );
-	trace_src[2] += 8.0f;
-	VectorCopy( trace_src, trace_dst );
-	trace_dst[2] -= 1024.0f;
-	pmtrace_t tr_floor = gEngfuncs.CL_TraceLine( trace_src, trace_dst, PM_WORLD_ONLY );
-	if( !tr_floor.allsolid && !tr_floor.startsolid && tr_floor.fraction < 1.0f )
+	if( hloe_scache[sc_slot].ent == RI.currententity && ( hloe_scache[sc_slot].frame == tr.realframecount ||
+		( fabsf( hloe_scache[sc_slot].origin[0] - RI.currententity->origin[0] ) < 2.0f &&
+		  fabsf( hloe_scache[sc_slot].origin[1] - RI.currententity->origin[1] ) < 2.0f &&
+		  fabsf( hloe_scache[sc_slot].origin[2] - RI.currententity->origin[2] ) < 2.0f )))
 	{
-		floor_z = tr_floor.endpos[2];
-		have_floor = true;
+		floor_z = hloe_scache[sc_slot].floor_z;
+		have_floor = hloe_scache[sc_slot].have_floor;
+		hloe_scache[sc_slot].frame = tr.realframecount;
 	}
-	else if( g_studio.lightspot[2] <= RI.currententity->origin[2] + 4.0f && ( RI.currententity->origin[2] - g_studio.lightspot[2] ) <= 96.0f )
+	else
 	{
-		have_floor = true;
+		vec3_t trace_src, trace_dst;
+		VectorCopy( RI.currententity->origin, trace_src );
+		trace_src[2] += 8.0f;
+		VectorCopy( trace_src, trace_dst );
+		trace_dst[2] -= 1024.0f;
+		pmtrace_t tr_floor = gEngfuncs.CL_TraceLine( trace_src, trace_dst, PM_WORLD_ONLY );
+		if( !tr_floor.allsolid && !tr_floor.startsolid && tr_floor.fraction < 1.0f )
+		{
+			floor_z = tr_floor.endpos[2];
+			have_floor = true;
+		}
+		else if( g_studio.lightspot[2] <= RI.currententity->origin[2] + 4.0f && ( RI.currententity->origin[2] - g_studio.lightspot[2] ) <= 96.0f )
+		{
+			have_floor = true;
+		}
+		hloe_scache[sc_slot].ent = RI.currententity;
+		VectorCopy( RI.currententity->origin, hloe_scache[sc_slot].origin );
+		hloe_scache[sc_slot].floor_z = floor_z;
+		hloe_scache[sc_slot].have_floor = have_floor;
+		hloe_scache[sc_slot].frame = tr.realframecount;
 	}
 	if( !have_floor )
 		return;
