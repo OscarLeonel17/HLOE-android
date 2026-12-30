@@ -34,6 +34,7 @@ typedef struct
 // never gonna change, just shut up const warning
 CVAR_DEFINE_AUTO( r_shadows, "0", 0, "draw ugly shadows" );
 static qboolean hloe_shadow_only = false;
+#define kRenderFxHloeShadowOnly 25
 
 static const vec3_t hullcolor[8] =
 {
@@ -2820,7 +2821,7 @@ static void GL_StudioDrawShadow( void )
 {
 	pglDepthMask( GL_TRUE );
 
-	if( !r_shadows.value || g_studio.rendermode == kRenderTransAdd || !RI.currentmodel || !m_pStudioHeader )
+	if( !r_shadows.value || r_potato.value || g_studio.rendermode == kRenderTransAdd || !RI.currentmodel || !m_pStudioHeader )
 		return;
 
 	if( FBitSet( RI.currentmodel->flags, STUDIO_AMBIENT_LIGHT ))
@@ -2882,7 +2883,7 @@ static void R_StudioRenderFinal( void )
 		{
 			R_StudioSetupModel( i, (void**)&m_pBodyPart, (void**)&m_pSubModel );
 
-			if( !hloe_shadow_only )
+			if( !hloe_shadow_only && RI.currententity->curstate.renderfx != kRenderFxHloeShadowOnly )
 			{
 				GL_StudioSetRenderMode( rendermode );
 				R_StudioDrawPoints();
@@ -3704,32 +3705,4 @@ void R_StudioSetDrawInterface( r_studio_interface_t *pDraw )
 }
 void R_DrawLocalPlayerShadow( void )
 {
-	if( !r_shadows.value || ENGINE_GET_PARM( PARM_THIRDPERSON ))
-		return;
-
-	if( ENGINE_GET_PARM( PARM_LOCAL_HEALTH ) <= 0 || !CL_IsViewEntityLocalPlayer( ))
-		return;
-
-	cl_entity_t *local_player = CL_GetEntityByIndex( gp_cl->playernum + 1 );
-	if( !local_player || !local_player->player || !local_player->model || local_player->model->type != mod_studio )
-		return;
-
-	entity_state_t *pstate = R_StudioGetPlayerState( local_player->index - 1 );
-	if( !pstate )
-		pstate = &local_player->curstate;
-
-	cl_entity_t *old_ent = RI.currententity;
-	model_t *old_mod = RI.currentmodel;
-	float old_blend = tr.blend;
-
-	RI.currententity = local_player;
-	tr.blend = 1.0f;
-	hloe_shadow_only = true;
-	R_StudioSetupTimings();
-	R_StudioDrawPlayer( STUDIO_RENDER, pstate );
-	hloe_shadow_only = false;
-
-	RI.currententity = old_ent;
-	RI.currentmodel = old_mod;
-	tr.blend = old_blend;
 }
