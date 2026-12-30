@@ -197,9 +197,10 @@ void GL_CheckRenderTargets( void )
 {
 	int width, height;
 	float scale = bound( 0.1f, r_scene_scale.value, 8.0f );
-	qboolean bloom_wanted = GL_HLOE_BloomActive();
-	qboolean refl_wanted = GL_HLOE_ReflActive() || GL_HLOE_WaterReflectActive();
-	qboolean wanted = scale != 1.0f || GL_HLOE_PostProcessActive() || bloom_wanted || refl_wanted;
+	qboolean in_world = ( WORLDMODEL != NULL && ENGINE_GET_PARM( PARM_CONNSTATE ) == ca_active );
+	qboolean bloom_wanted = in_world && GL_HLOE_BloomActive();
+	qboolean refl_wanted = in_world && ( GL_HLOE_ReflActive() || GL_HLOE_WaterReflectActive());
+	qboolean wanted = in_world && ( scale != 1.0f || GL_HLOE_PostProcessActive() || bloom_wanted || refl_wanted );
 
 	GL_GetWindowSize( &width, &height );
 

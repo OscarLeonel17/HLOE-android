@@ -551,14 +551,14 @@ void R_SetupGL( qboolean set_gl_state )
 
 	if( !set_gl_state ) return;
 
-	if( !FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ))
+	if( !FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ) && FBitSet( RI.rvp.flags, RF_DRAW_WORLD ))
 	{
 		int scene_width, scene_height;
 
 		GL_BindSceneTarget();
 		GL_GetSceneTargetSize( &scene_width, &scene_height );
 
-		// set up viewport (main, playersetup)
+		// set up viewport (main)
 		int x = RI.rvp.viewport[0] * scene_width / gpGlobals->width;
 		int x2 = (( RI.rvp.viewport[0] + RI.rvp.viewport[2] ) * scene_width + gpGlobals->width - 1 ) / gpGlobals->width;
 		int y = scene_height - RI.rvp.viewport[1] * scene_height / gpGlobals->height;
@@ -572,11 +572,23 @@ void R_SetupGL( qboolean set_gl_state )
 			pglViewport( ox + y2, oy + x, y - y2, x2 - x );
 		else pglViewport( ox + x, oy + y2, x2 - x, y - y2 );
 	}
-	else
+	else if( FBitSet( RI.rvp.flags, RF_DRAW_CUBEMAP ))
 	{
 		// envpass, mirrorpass
 		GL_BindWindowTarget();
 		pglViewport( RI.rvp.viewport[0], RI.rvp.viewport[1], RI.rvp.viewport[2], RI.rvp.viewport[3] );
+	}
+	else
+	{
+		// playersetup 3D preview (no tapa ni borra el menu)
+		int ox = GL_RenderTargetsActive() ? 0 : tr.offset_x;
+		int oy = GL_RenderTargetsActive() ? 0 : tr.offset_y;
+		int vx = RI.rvp.viewport[0];
+		int vy = gpGlobals->height - ( RI.rvp.viewport[1] + RI.rvp.viewport[3] );
+
+		if( tr.rotation & 1 )
+			pglViewport( ox + vy, oy + vx, RI.rvp.viewport[3], RI.rvp.viewport[2] );
+		else pglViewport( ox + vx, oy + vy, RI.rvp.viewport[2], RI.rvp.viewport[3] );
 	}
 
 	pglMatrixMode( GL_PROJECTION );
