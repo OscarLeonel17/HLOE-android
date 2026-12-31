@@ -2673,6 +2673,9 @@ static void R_StudioDrawPointsShadow( void )
 	if( RI.currententity == tr.viewent )
 		return;
 
+	if( RI.currentmodel && Q_stristr( RI.currentmodel->name, "player_legs" ))
+		return;
+
 	if( RI.currentmodel && ( RI.currentmodel->maxs[2] - RI.currentmodel->mins[2] ) < 16.0f )
 		return;
 
@@ -2759,6 +2762,9 @@ static void R_StudioDrawPointsShadow( void )
 	float vec_x = bound( -0.55f, -g_studio.lightvec[0] * 0.45f, 0.55f );
 	float vec_y = bound( -0.55f, -g_studio.lightvec[1] * 0.45f, 0.55f );
 
+	qboolean in_batch = false;
+	int batch_verts = 0;
+
 	for( int k = 0; k < m_pSubModel->nummesh; k++ )
 	{
 		mstudiomesh_t *pmesh = (mstudiomesh_t *)((byte *)m_pStudioHeader + m_pSubModel->meshindex) + k;
@@ -2769,18 +2775,12 @@ static void R_StudioDrawPointsShadow( void )
 		int i;
 		while(( i = *( ptricmds++ )))
 		{
-			if( i < 0 )
-			{
-				pglBegin( GL_TRIANGLE_FAN );
-				i = -i;
-			}
-			else
-			{
-				pglBegin( GL_TRIANGLE_STRIP );
-			}
+			qboolean is_fan = ( i < 0 );
+			int count = is_fan ? -i : i;
+			vec3_t v0 = { 0.0f, 0.0f, 0.0f };
+			vec3_t v1 = { 0.0f, 0.0f, 0.0f };
 
-
-			for( ; i > 0; i--, ptricmds += 4 )
+			for( int n = 0; n < count; n++, ptricmds += 4 )
 			{
 				float *av = g_studio.verts[ptricmds[0]];
 				float dz = bound( 0.0f, av[2] - floor_z, 72.0f );
@@ -2788,12 +2788,50 @@ static void R_StudioDrawPointsShadow( void )
 				point[1] = av[1] - (vec_y * dz);
 				point[2] = floor_z + 1.0f;
 
-				pglVertex3fv( point );
-			}
+				if( n == 0 )
+				{
+					VectorCopy( point, v0 );
+				}
+				else if( n == 1 )
+				{
+					VectorCopy( point, v1 );
+				}
+				else
+				{
+					if( !in_batch )
+					{
+						pglBegin( GL_TRIANGLES );
+						in_batch = true;
+						batch_verts = 0;
+					}
+					else if( batch_verts >= 6000 )
+					{
+						pglEnd();
+						pglBegin( GL_TRIANGLES );
+						batch_verts = 0;
+					}
 
-			pglEnd();
+					pglVertex3fv( v0 );
+					pglVertex3fv( v1 );
+					pglVertex3fv( point );
+					batch_verts += 3;
+
+					if( is_fan )
+					{
+						VectorCopy( point, v1 );
+					}
+					else
+					{
+						VectorCopy( v1, v0 );
+						VectorCopy( point, v1 );
+					}
+				}
+			}
 		}
 	}
+
+	if( in_batch )
+		pglEnd();
 
 	if( glState.stencilEnabled )
 		pglDisable( GL_STENCIL_TEST );

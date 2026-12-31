@@ -901,13 +901,13 @@ static void R_DrawEntitiesOnList( void )
 			R_DrawBrushModel( RI.currententity );
 			break;
 		case mod_alias:
-			if( tr.hloe_flashlight_active && RI.currententity->curstate.renderfx != 25 )
+			if( tr.hloe_flashlight_active )
 				GL2_SetFlashlightMode( 1, tr.hloe_water_active ? 1.85f : 1.0f );
 			R_DrawAliasModel( RI.currententity );
 			GL2_SetFlashlightMode( 0, 0.0f );
 			break;
 		case mod_studio:
-			if( tr.hloe_flashlight_active )
+			if( tr.hloe_flashlight_active && RI.currententity->curstate.renderfx != 25 )
 				GL2_SetFlashlightMode( 1, tr.hloe_water_active ? 1.85f : 1.0f );
 			R_DrawStudioModel( RI.currententity );
 			GL2_SetFlashlightMode( 0, 0.0f );
