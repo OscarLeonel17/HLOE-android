@@ -528,18 +528,17 @@ static qboolean GL_HLOE_IsLocalFlashlightDlight( const dlight_t *dl, int local_k
 	if( dl->die < gp_cl->time || dl->radius <= 0.0f )
 		return false;
 
-	// Standard GoldSrc/HL1 flashlight dlight (radius ~64)
-	if( dl->key == local_key && dl->radius <= 85.0f )
+	// HLOE SDK flashlight beam dlight (any radius/decay)
+	if( dl->key == ( local_key + 64 ))
 		return true;
 
-	// HLOE SDK flashlight beam dlight (key = local_key + 64, radius 215)
-	if( dl->key == ( local_key + 64 ) && fabs( dl->radius - 215.0f ) < 2.0f )
-		return true;
-
-	// HLOE SDK close bounce dlight (key = local_key, radius 150, warm white)
-	if( dl->key == local_key && fabs( dl->radius - 150.0f ) < 2.0f &&
-		dl->color.r >= 240 && dl->color.g >= 240 && dl->color.b >= 220 )
-		return true;
+	// Standard HL1 or HLOE SDK close bounce flashlight dlight (skip EF_BRIGHTLIGHT)
+	if( dl->key == local_key && dl->radius <= 400.0f )
+	{
+		cl_entity_t *lp = CL_GetEntityByIndex( local_key );
+		if( !lp || !FBitSet( lp->curstate.effects, EF_BRIGHTLIGHT ))
+			return true;
+	}
 
 	return false;
 }

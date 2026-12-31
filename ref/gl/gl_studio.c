@@ -2874,7 +2874,10 @@ static void GL_StudioDrawShadow( void )
 	int old_cull = glState.faceCull;
 	GL_Cull( GL_NONE );
 	GL_PushPolygonOffset( -1.0f, -2.0f );
+	GL2_SetFlashlightMode( 0, 0.0f );
 	R_StudioDrawPointsShadow();
+	if( tr.hloe_flashlight_active && RI.currententity->curstate.renderfx != kRenderFxHloeShadowOnly && RI.currententity->curstate.rendermode != kRenderTransAdd && RI.currententity->curstate.rendermode != kRenderGlow )
+		GL2_SetFlashlightMode( 1, tr.hloe_water_active ? 1.85f : 1.0f );
 	GL_PopPolygonOffset();
 	GL_Cull( (GLenum)old_cull );
 
