@@ -2010,6 +2010,9 @@ static void R_StudioDrawPoints( void )
 
 	if( !m_pStudioHeader ) return;
 
+	if( hloe_shadow_only || ( RI.currententity && RI.currententity->curstate.renderfx == kRenderFxHloeShadowOnly ))
+		return;
+
 
 	g_studio.numverts = g_studio.numelems = 0;
 
@@ -2695,7 +2698,7 @@ static void R_StudioDrawPointsShadow( void )
 	int sc_slot = ( RI.currententity->curstate.renderfx == kRenderFxHloeShadowOnly ) ? 63 : ( ( RI.currententity->index >= 0 ) ? ( RI.currententity->index % 63 ) : 0 );
 	float floor_z = g_studio.lightspot[2];
 	qboolean have_floor = false;
-	if( hloe_scache[sc_slot].ent == RI.currententity && ( hloe_scache[sc_slot].frame == tr.realframecount ||
+	if( sc_slot != 63 && hloe_scache[sc_slot].ent == RI.currententity && hloe_scache[sc_slot].have_floor && ( hloe_scache[sc_slot].frame == tr.realframecount ||
 		( fabsf( hloe_scache[sc_slot].origin[0] - RI.currententity->origin[0] ) < 2.0f &&
 		  fabsf( hloe_scache[sc_slot].origin[1] - RI.currententity->origin[1] ) < 2.0f &&
 		  fabsf( hloe_scache[sc_slot].origin[2] - RI.currententity->origin[2] ) < 2.0f )))
